@@ -80,6 +80,7 @@ Install the following tools:
 - [Git](https://git-scm.com/)
 - [Visual Studio Code](https://code.visualstudio.com/) or another code editor (e.g. a JetBrains IDE. Just don't use Claude Code, Cursor, Codex, or any of those AI code editors lol)
 - [Node.js and npm](https://nodejs.org/)
+- [MongoDB Atlas](https://www.mongodb.com/cloud/atlas)
 
 ### Clone the Repository
 
@@ -129,12 +130,25 @@ Example Pull Request:
 
 ![Example pull request #7 screenshot of description, showing reviewers, assignees, labels, projects, issue attached, and PR description](images/Example%20PR.jpg)
 
-
 ## Building & Testing
 
 The front-end and back-end must both run at the same time for the app to work, because the front-end sends API requests to the Express back-end.
 
-**Terminal 1 - Back-end (localhost:3000):**
+### Database Setup
+
+We use MongoDB Atlas for data storage + mongoose to interact with the database. You need to have the `.env` file set up before trying to host the app locally.
+
+1. Create an account on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas) (which is free)
+2. Create a M0 cluster, name it `bet-on-your-friends` (also free, region and provider can be of your own choosing. we use AWS though). A username and password for the db will be auto created, feel free to use that or change as you please
+3. Add your current IP address to the Network Access list, if it hasn't been added automatically
+4. Make a copy of [`back-end/.env.example`](back-end/.env.example), name it `back-end/.env`, and fill in the values for the environment variables that you got from when you created the database on MongoDB
+
+> [!IMPORTANT]
+> The team shares one database. If you'd prefer to share our database and not use your own (which the instructions above set you up for), then contact any of the team members, and we'll help you get started.
+
+The back-end will automatically connect to MongoDB Atlas when started.
+
+### Terminal 1 - Back-end (localhost:3000)
 
 ```
 cd back-end
@@ -142,7 +156,7 @@ npm install
 npm run dev
 ```
 
-**Terminal 2 - Front-end (localhost:5173):**
+### Terminal 2 - Front-end (localhost:5173)
 
 ```
 cd front-end
@@ -150,7 +164,7 @@ npm install
 npm run dev
 ```
 
-**Back-end testing**:
+### Back-end testing
 
 ```
 cd back-end/
@@ -158,7 +172,7 @@ npm test
 npm run coverage
 ```
 
-**Front-end checks**:
+### Front-end checks
 
 ```
 cd front-end/
