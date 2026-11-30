@@ -26,7 +26,7 @@ const close = async () => {
 
 // start the web server and handle any errors
 start().catch(async (err) => {
-  console.error('Unable to start the server:', err.name)
+  console.error('Unable to start the server:', err.name, err.message)
   await disconnectDB()
   process.exitCode = 1
 })
