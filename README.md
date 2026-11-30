@@ -27,42 +27,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and developme
 
 ## Building & Testing
 
-The front-end and back-end must both run at the same time for the app to work, because the front-end sends API requests to the Express back-end.
-
-**Terminal 1 - Back-end (localhost:3000):**
-
-```
-cd back-end
-npm install
-npm run dev
-```
-
-**Terminal 2 - Front-end (localhost:5173):**
-
-```
-cd front-end
-npm install
-npm run dev
-```
-
-**Back-end testing**:
-
-```
-cd back-end/
-npm test
-npm run coverage
-```
-
-**Front-end checks**:
-
-```
-cd front-end/
-npm run build
-npm run lint
-```
-
-If you made your changes correctly, running all of these commands should result in 0 errors (hopefully...)
-
+See the Building & Testing section on [CONTRIBUTING.md](CONTRIBUTING.md#building--testing) for full details.
 ## Resources
 
 - [Original Project Proposal](https://github.com/VihaanAgarwal/project-proposal)
