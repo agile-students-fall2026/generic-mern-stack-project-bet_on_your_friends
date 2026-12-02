@@ -296,16 +296,14 @@ function CreateGroup() {
             </span>
           )}
         </label>
-
-        <fieldset>
+        {/* Public groups are not in scope, but are fully extensible. */}
+        {/* <fieldset>
           <legend className="font-medium">Group Visibility</legend>
-
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <div className={"mt-2 grid grid-cols-2 gap-3 "}>
             <div className={optionStyle(true)}>
               Private
               <span className="block text-xs font-normal">Selected</span>
             </div>
-
             <div className="rounded-lg border border-gray-200 bg-gray-100 p-3 text-center font-semibold text-gray-400">
               Public
               <span className="block text-xs font-normal">Coming soon</span>
@@ -339,7 +337,7 @@ function CreateGroup() {
               Admins Only
             </button>
           </div>
-        </fieldset>
+        </fieldset> */}
 
         {createError && (
           <p className="text-sm text-red-600" role="alert">

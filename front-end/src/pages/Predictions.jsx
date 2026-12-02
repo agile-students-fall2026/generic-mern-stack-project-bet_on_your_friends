@@ -252,7 +252,7 @@ const filteredPredictions = predictions.filter((prediction) => {
                   <BetResult prediction={selected} userId={data.currentUserId} />
                 </div>
                 <p className="mt-2">This prediction has been resolved and cannot be changed.</p>
-                {selected.refunded && <p className="mt-2">No one bet on this outcome, so all bets were refunded.</p>}
+                {selected.refunded && <p className="mt-2">No one bet on this outcome, so all bets were gained.</p>}
               </div>
             ) : isCreator ? (
               <div className="space-y-4">
