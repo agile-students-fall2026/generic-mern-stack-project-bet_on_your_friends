@@ -65,8 +65,9 @@ function AppLayout({ title, back, children }) {
   return (
     <div className="min-h-screen bg-[#f8f5fb]">
       <header className="sticky top-0 z-10 border-b border-gray-200 bg-white">
-        {/* ensures the title gets the rest of header space */}
-        <div className="mx-auto grid max-w-md grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+        {/* equal side columns keep the title centered in the header */}
+        {/* Changed per sprint 2 demo review's feedback */}
+        <div className="mx-auto grid max-w-md grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3">
           <div>
             {back && (
               <Link to={back} className="text-sm font-semibold text-nyu-violet">

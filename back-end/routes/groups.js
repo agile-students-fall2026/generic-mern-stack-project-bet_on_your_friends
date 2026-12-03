@@ -101,6 +101,7 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Choose who can invite friends.' })
   }
 
+  // public groups are not implement in the frontend, but it is fully extensible in the back-end
   // creator is group's first member and admin
   const group = {
     id: randomUUID(),
