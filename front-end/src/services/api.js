@@ -1,9 +1,54 @@
 // sends requests to Express back-end
 // vite forwards every /api and /uploads request to localhost:3000
 
+// where JWT from logging in or creating an account is saved
+const tokenKey = 'betOnYourFriendsToken'
+
+// event sent when back-end rejects token, AuthProvider listens for it
+export const sessionEndedEvent = 'betOnYourFriendsSessionEnded'
+
+// get saved token or null if user isn't logged in
+export function getToken() {
+  return sessionStorage.getItem(tokenKey)
+}
+
+// save token back-end sent back
+export function saveToken(token) {
+  sessionStorage.setItem(tokenKey, token)
+}
+
+// forget token on log out
+export function removeToken() {
+  sessionStorage.removeItem(tokenKey)
+}
+
+// check that token is saved and hasn't expired yet
+export function hasValidToken() {
+  const token = getToken()
+
+  if (!token) return false
+
+  try {
+    // middle part of a JWT is base64url JSON that holds its expiration time in seconds
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+
+    return payload.exp * 1000 > Date.now()
+  } catch {
+    // not a real JWT
+    return false
+  }
+}
+
 // send a request and return the JSON the back-end sends back
 export async function apiRequest(path, { method = 'GET', body } = {}) {
   const options = { method, headers: {} }
+
+  // send saved token with every request so back-end knows who is logged in
+  const token = getToken()
+
+  if (token) {
+    options.headers.Authorization = `Bearer ${token}`
+  }
 
   // send files as form data and any other data as JSON
   if (body instanceof FormData) {
@@ -28,6 +73,13 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   // 400 and 500 errors
   // keep the status code so pages can handle errors (like 404) differently
   if (!response.ok) {
+    // token was missing, invalid, or expired -> send user back to Log In
+    // log in and create account aren't included since a wrong password there is also a 401
+    if (response.status === 401 && !path.startsWith('/api/auth/')) {
+      removeToken()
+      window.dispatchEvent(new Event(sessionEndedEvent))
+    }
+
     const error = new Error(data?.error || 'Something went wrong. Please try again.')
     error.status = response.status
     throw error

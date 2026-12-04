@@ -1,49 +1,69 @@
 // routes for /api/auth -> logging in, logging out, + creating account
 const express = require('express')
 const bcrypt = require('bcryptjs')
-const { db, toPublicUser } = require('../data')
+const { body, matchedData } = require('express-validator')
 const User = require('../models/User.js')
+const validate = require('../middleware/validate.js')
 
 const router = express.Router()
 
 // same email check as the Login page on the front-end
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// error for empty log in form
+const missingLoginFields = 'Please enter your email and password.'
+
+// log in fields checked with express-validator before anything reaches MongoDB
+// password is checked first so an empty form gets the "Please enter your email and password." error
+const loginValidation = [
+  body('password')
+    .isString().withMessage(missingLoginFields) // blocks objects such as { "$gt": "" }
+    .bail()
+    .notEmpty().withMessage(missingLoginFields),
+  body('email')
+    .isString().withMessage(missingLoginFields)
+    .bail()
+    .trim()
+    .notEmpty().withMessage(missingLoginFields)
+    .bail()
+    .toLowerCase()
+    .matches(emailPattern).withMessage('Please enter a valid email address.')
+]
+
 // log in -> POST /api/auth/login with { email, password }
-router.post('/login', (req, res) => {
-  const { email, password } = req.body ?? {}
+// sends back user without their password and a JWT for every later request
+router.post('/login', loginValidation, validate, async (req, res) => {
+  // trimmed, lowercase email and password from express-validator
+  const { email, password } = matchedData(req)
 
-  // email and password must both be filled in
-  if (
-    typeof email !== 'string' ||
-    typeof password !== 'string' ||
-    email.trim() === '' ||
-    password === ''
-  ) {
-    return res
-      .status(400)
-      .json({ error: 'Please enter your email and password.' })
+  try {
+    // password isn't returned by default, so ask for it to compare hashes
+    const user = await User.findOne({ email }).select('+password')
+
+    // same error for unknown email and wrong password
+    if (!user || !user.validPassword(password)) {
+      return res.status(401).json({ error: 'Incorrect email or password.' })
+    }
+
+    // token proves who user is, signed with JWT_SECRET from .env
+    const token = user.generateJWT()
+
+    // same shape as creating an account
+    res.json({
+      ...user.toPublicUser(),
+      token
+    })
+  } catch (err) {
+    console.error('Unable to log in:', err.name, err.message)
+
+    return res.status(500).json({
+      error: 'Unable to log in. Please try again.'
+    })
   }
-  // convert email to lowercase 
-  const normalizedEmail = email.trim().toLowerCase()
-
-  // invalid email check 
-  if (!emailPattern.test(normalizedEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' })
-  }
-
-  // only accounts the back-end already knows about can log in
-  const user = db.users.find((account) => account.email === normalizedEmail)
-
-  // same error for unknown email and wrong password
-  if (!user || user.password !== password) {
-    return res.status(401).json({ error: 'Incorrect email or password.' })
-  }
-
-  res.json(toPublicUser(user))
 })
 
 // log out -> POST /api/auth/logout
+// JWTs aren't saved on back-end, so front-end logs out by removing token
 router.post('/logout', (req, res) => {
   res.json({ message: 'You have been logged out.' })
 })

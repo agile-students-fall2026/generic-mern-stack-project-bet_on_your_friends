@@ -21,7 +21,7 @@ after(() => {
   for (const image of testImages) fs.rmSync(new URL(image, uploadsFolder), { force: true })
 })
 
-const { resetData } = data
+const { db, resetData } = data
 
 // same starting password for every seeded mock user
 const seededPassword = 'Password@123'
@@ -31,21 +31,13 @@ function changePassword(body) {
   return request.execute(app).patch('/api/users/u1/password').send(body)
 }
 
-// try logging in as Maya (u1) with the set password
-function logInAsMaya(password) {
-  return request
-    .execute(app)
-    .post('/api/auth/login')
-    .send({ email: 'maya@gmail.com', password })
-}
-
 describe('PATCH /api/users/:userId/password', () => {
   // start every test with the same mock data
   beforeEach(() => {
     resetData()
   })
 
-  it('saves the new password so only the new one works for logging in', async () => {
+  it('saves the new password in the mock data', async () => {
     // arrange -> a valid new password typed twice
     const body = {
       currentPassword: seededPassword,
@@ -53,16 +45,14 @@ describe('PATCH /api/users/:userId/password', () => {
       confirmPassword: 'NewPassword@456'
     }
 
-    // act -> change the password, then log in with the new and old passwords
+    // act -> change password
     const res = await changePassword(body)
-    const newLogin = await logInAsMaya('NewPassword@456')
-    const oldLogin = await logInAsMaya(seededPassword)
 
-    // assert -> the new password was saved
+    // assert -> new password replaced old one
+    // log in now uses MongoDB, so check Maya's (u1) mock data directly
     expect(res).to.have.status(200)
     expect(res.body.message).to.equal('Password updated.')
-    expect(newLogin).to.have.status(200)
-    expect(oldLogin).to.have.status(401)
+    expect(db.users[0].password).to.equal('NewPassword@456')
   })
 
   it('returns a 404 error when the account does not exist', async () => {
@@ -237,29 +227,27 @@ describe('PATCH /api/users/:userId', () => {
     // arrange -> a new display name and an uploaded image's URL
     const body = { displayName: '  Maya C  ', photoUrl: '/uploads/maya.png' }
 
-    // act -> update Maya's profile, then log in as Maya again
+    // act -> update Maya's profile
     const res = await updateProfile(body)
-    const login = await logInAsMaya(seededPassword)
 
     // assert -> trimmed name and picture were saved and password isn't sent back
     expect(res).to.have.status(200)
     expect(res.body).to.include({ displayName: 'Maya C', photoUrl: '/uploads/maya.png' })
     expect(res.body).to.not.have.property('password')
-    expect(login.body).to.include({ displayName: 'Maya C', photoUrl: '/uploads/maya.png' })
+    expect(db.users[0]).to.include({ displayName: 'Maya C', photoUrl: '/uploads/maya.png' })
   })
 
   it('returns a 400 error when the profile picture was not uploaded', async () => {
     // arrange -> a picture URL with no matching uploaded image
     const body = { photoUrl: '/uploads/nonexistent.png' }
 
-    // act -> try to update Maya's profile, then log in as Maya again
+    // act -> try to update Maya's profile
     const res = await updateProfile(body)
-    const login = await logInAsMaya(seededPassword)
 
     // assert -> image error and no profile picture
     expect(res).to.have.status(400)
     expect(res.body.error).to.equal('Please choose an image file.')
-    expect(login.body).to.not.have.property('photoUrl')
+    expect(db.users[0]).to.not.have.property('photoUrl')
   })
 
   // tests per display name rule
@@ -280,14 +268,13 @@ describe('PATCH /api/users/:userId', () => {
     it(`returns a 400 error when the display name is ${problem}`, async () => {
       // arrange -> display name that breaks one rule
 
-      // act -> try to update Maya's profile, then log in as Maya again
+      // act -> try to update Maya's profile
       const res = await updateProfile({ displayName })
-      const login = await logInAsMaya(seededPassword)
 
       // assert -> error names the rule and no display name
       expect(res).to.have.status(400)
       expect(res.body.error).to.equal(error)
-      expect(login.body).to.not.have.property('displayName')
+      expect(db.users[0]).to.not.have.property('displayName')
     })
   }
 })
