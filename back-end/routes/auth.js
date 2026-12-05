@@ -1,48 +1,69 @@
-// routes for /api/auth -> logging in and logging out
-const { randomUUID } = require('crypto')
+// routes for /api/auth -> logging in, logging out, + creating account
 const express = require('express')
-const { db, toPublicUser } = require('../data')
+const bcrypt = require('bcryptjs')
+const { body, matchedData } = require('express-validator')
+const User = require('../models/User.js')
+const validate = require('../middleware/validate.js')
 
 const router = express.Router()
 
 // same email check as the Login page on the front-end
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// error for empty log in form
+const missingLoginFields = 'Please enter your email and password.'
+
+// log in fields checked with express-validator before anything reaches MongoDB
+// password is checked first so an empty form gets the "Please enter your email and password." error
+const loginValidation = [
+  body('password')
+    .isString().withMessage(missingLoginFields) // blocks objects such as { "$gt": "" }
+    .bail()
+    .notEmpty().withMessage(missingLoginFields),
+  body('email')
+    .isString().withMessage(missingLoginFields)
+    .bail()
+    .trim()
+    .notEmpty().withMessage(missingLoginFields)
+    .bail()
+    .toLowerCase()
+    .matches(emailPattern).withMessage('Please enter a valid email address.')
+]
+
 // log in -> POST /api/auth/login with { email, password }
-router.post('/login', (req, res) => {
-  const { email, password } = req.body ?? {}
+// sends back user without their password and a JWT for every later request
+router.post('/login', loginValidation, validate, async (req, res) => {
+  // trimmed, lowercase email and password from express-validator
+  const { email, password } = matchedData(req)
 
-  // email and password must both be filled in
-  if (
-    typeof email !== 'string' ||
-    typeof password !== 'string' ||
-    email.trim() === '' ||
-    password === ''
-  ) {
-    return res
-      .status(400)
-      .json({ error: 'Please enter your email and password.' })
+  try {
+    // password isn't returned by default, so ask for it to compare hashes
+    const user = await User.findOne({ email }).select('+password')
+
+    // same error for unknown email and wrong password
+    if (!user || !user.validPassword(password)) {
+      return res.status(401).json({ error: 'Incorrect email or password.' })
+    }
+
+    // token proves who user is, signed with JWT_SECRET from .env
+    const token = user.generateJWT()
+
+    // same shape as creating an account
+    res.json({
+      ...user.toPublicUser(),
+      token
+    })
+  } catch (err) {
+    console.error('Unable to log in:', err.name, err.message)
+
+    return res.status(500).json({
+      error: 'Unable to log in. Please try again.'
+    })
   }
-  // convert email to lowercase 
-  const normalizedEmail = email.trim().toLowerCase()
-
-  // invalid email check 
-  if (!emailPattern.test(normalizedEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' })
-  }
-
-  // only accounts the back-end already knows about can log in
-  const user = db.users.find((account) => account.email === normalizedEmail)
-
-  // same error for unknown email and wrong password
-  if (!user || user.password !== password) {
-    return res.status(401).json({ error: 'Incorrect email or password.' })
-  }
-
-  res.json(toPublicUser(user))
 })
 
 // log out -> POST /api/auth/logout
+// JWTs aren't saved on back-end, so front-end logs out by removing token
 router.post('/logout', (req, res) => {
   res.json({ message: 'You have been logged out.' })
 })
@@ -89,7 +110,7 @@ function isOldEnough(dateOfBirth) {
 
 // create account -> POST /api/auth/signup
 // sends back the newly created user without their password
-router.post('/signup', (req, res) => {
+router.post('/signup', async (req, res) => { // database operations return promises -> async to use await
   const {
     name,
     email,
@@ -130,18 +151,6 @@ router.post('/signup', (req, res) => {
     })
   }
 
-  // check whether email is already registered with back-end
-  // this replaces old front-end-only check in mockSignUp.js
-  const emailAlreadyRegistered = db.users.some(
-    (account) => account.email.toLowerCase() === normalizedEmail
-  )
-
-  if (emailAlreadyRegistered) {
-    return res.status(409).json({
-      error: 'This email is already associated with an account.'
-    })
-  }
-
   // user must be at least 21 years old
   // we can't just rely on front-end because someone can send a POST request directly
   if (!isOldEnough(dateOfBirth)) {
@@ -157,7 +166,11 @@ router.post('/signup', (req, res) => {
     password.length <= 64 &&
     /[A-Z]/.test(password) &&
     /[a-z]/.test(password) &&
-    /[0-9]/.test(password)
+    /[0-9]/.test(password) &&
+    // bcrypt can hash up to 72 bytes of a password -> 
+    // condition prevents bcrypt from silently truncating passwords 
+    // containing multibyte characters
+    !bcrypt.truncates(password)
 
   if (!passwordValid) {
     return res.status(400).json({
@@ -173,23 +186,56 @@ router.post('/signup', (req, res) => {
   }
 
   // all requirements were met, so create new account
-  // randomUUID gives each user a unique ID, including newly registered users
-  const newUser = {
-    id: randomUUID(),
-    name: name.trim(),
-    email: normalizedEmail,
-    password,
-    coinBalance: 1000
+  try {
+    // make sure unique email index has been initialized
+    await User.init()
+
+    // check whether email is already registered in MongoDB
+    const emailAlreadyRegistered = await User.findOne({
+      email: normalizedEmail
+    })
+
+    if (emailAlreadyRegistered) {
+      return res.status(409).json({
+        error: 'This email is already associated with an account.'
+      })
+    }
+
+    // create new user using mongoose user model
+    const newUser = new User({
+      name: name.trim(),
+      email: normalizedEmail,
+      dateOfBirth,
+      password
+    })
+
+    // generate a JWT so user can log in after creating account
+    const token = newUser.generateJWT()
+
+    // save account to MongoDB
+    // user model hashes password before saving
+    await newUser.save()
+
+    // new account was successfully created,
+    // send back new user without their password
+    res.status(201).json({
+      ...newUser.toPublicUser(),
+      token
+    })
+  } catch (err) {
+    // MongoDB duplicate key error -> 2 accounts cannot have same email
+    if (err.code === 11000) {
+      return res.status(409).json({
+        error: 'This email is already associated with an account.'
+      })
+    }
+
+    console.error('Unable to create account:', err.name)
+
+    return res.status(500).json({ // fall back in case all else goes wrong (internal server error)
+      error: 'Unable to create account. Please try again.'
+    })
   }
-
-  // save account to shared in-memory data
-  // other back-end routes can now find user through db.users
-  // this is temporary for sprint 2 until a real database is setup
-  db.users.push(newUser)
-
-  // HTTP 201 means a new account was successfully created
-  // toPublicUser removes password before sending JSON to React
-  res.status(201).json(toPublicUser(newUser))
 })
 
 module.exports = router

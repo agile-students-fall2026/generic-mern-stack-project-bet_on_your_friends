@@ -16,17 +16,16 @@ describe('Placing bets', () => {
   after((done) => requester.close(done))
   beforeEach(() => resetData())
 
-  it('records the bet and updates the account used by login', async () => {
+  it('records bet and updates coin balance', async () => {
     // Arrange: u1 starts with 1500 coins.
     // Act
     const res = await bet()
-    const login = await requester.post('/api/auth/login').send({ email: 'maya@gmail.com', password: 'Password@123' })
     // Assert
     expect(res).to.have.status(200)
     expect(res.body.user.coinBalance).to.equal(1475)
     expect(res.body.prediction.bets[0]).to.include({ userId: 'u1', outcome: 'Yes', amount: 25 })
     expect(res.body.user).to.not.have.property('password')
-    expect(login.body.coinBalance).to.equal(1475)
+    expect(db.users[0].coinBalance).to.equal(1475)
     expect(db.users[1].coinBalance).to.equal(1200)
   })
 

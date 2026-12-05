@@ -67,13 +67,15 @@ function CreateAccount() {
   // check user's age
   const oldEnough = isOldEnough(dateOfBirth)
 
-  // password requirements: 8-64 characters, uppercase, lowercase, & a number
+  // password requirements: 8-64 characters (max 72 bytes if ever changed), uppercase, lowercase, & a number
   const passwordValid =
     password.length >= 8 &&
     password.length <= 64 &&
     /[A-Z]/.test(password) &&
     /[a-z]/.test(password) &&
-    /[0-9]/.test(password)
+    /[0-9]/.test(password) &&
+    // bcrypt can hash up to 72 bytes of a password
+    new TextEncoder().encode(password).length <= 72
 
   // check whether both passwords match
   const passwordsMatch =
@@ -117,7 +119,7 @@ async function handleSubmit(event) {
       })
 
       // log new user in for every page to access
-      // same user ID that the back-end now has in db.users
+      // same user ID that the back-end now has in MongoDB
       logIn(user)
 
       // redirect to My Groups after successful registration
