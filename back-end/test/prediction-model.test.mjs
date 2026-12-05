@@ -87,4 +87,48 @@ describe('Prediction model', () => {
       expect(error, JSON.stringify(fields)).to.have.property('name', 'ValidationError')
     }
   })
+
+  it('returns the current response fields without MongoDB fields', async () => {
+    const fields = {
+      ...validPrediction(), id: 'p1',
+      bets: [{ userId: 'u2', outcome: 'Yes', amount: 25, placedAt: '2026-01-01T12:00:00.000Z', payout: 50 }],
+      comments: [{ id: 'c1', userId: 'u2', text: 'Good luck!', createdAt: '2026-01-01T12:00:00.000Z' }],
+      result: 'Yes'
+    }
+    const prediction = new Prediction({ ...fields, __v: 2 })
+    await prediction.validate()
+    const response = prediction.toPublicPrediction()
+    expect(response).to.deep.equal({
+      ...fields, deadline: fields.deadline.toISOString(), refunded: false, bettingClosed: false
+    })
+    response.outcomes[0] = 'Changed'
+    response.bets[0].amount = 100
+    response.comments[0].text = 'Changed'
+    expect(prediction.outcomes[0]).to.equal('Yes')
+    expect(prediction.bets[0].amount).to.equal(25)
+    expect(prediction.comments[0].text).to.equal('Good luck!')
+  })
+
+  it('returns empty lists and the latest deadline status', () => {
+    const prediction = new Prediction(validPrediction())
+    const response = prediction.toPublicPrediction()
+    expect(response).to.include({ result: null, refunded: false, bettingClosed: false })
+    expect(response.bets).to.deep.equal([])
+    expect(response.comments).to.deep.equal([])
+    prediction.deadline = new Date(0)
+    expect(prediction.toPublicPrediction().bettingClosed).to.equal(true)
+  })
+
+  it('returns refunded stakes without making them winnings', async () => {
+    const prediction = new Prediction({
+      ...validPrediction(), deadline: new Date(0), result: 'No', refunded: true,
+      bets: [{ userId: 'u2', outcome: 'Yes', amount: 25, payout: 25 }]
+    })
+    await prediction.validate()
+    const response = prediction.toPublicPrediction()
+    expect(response).to.include({ result: 'No', refunded: true, bettingClosed: true })
+    expect(response.bets[0]).to.include({ amount: 25, payout: 25 })
+    expect(response.bets[0].placedAt).to.be.a('string')
+    expect(prediction.deadline).to.be.instanceOf(Date)
+  })
 })
