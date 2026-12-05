@@ -49,4 +49,32 @@ const predictionSchema = new mongoose.Schema({
   refunded: { type: Boolean, default: false }
 })
 
+predictionSchema.methods.toPublicPrediction = function () {
+  return {
+    id: this.id,
+    groupId: this.groupId,
+    creatorId: this.creatorId,
+    question: this.question,
+    outcomes: [...this.outcomes],
+    deadline: this.deadline.toISOString(),
+    stake: this.stake,
+    bets: this.bets.map((bet) => ({
+      userId: bet.userId,
+      outcome: bet.outcome,
+      amount: bet.amount,
+      placedAt: bet.placedAt.toISOString(),
+      payout: bet.payout
+    })),
+    comments: this.comments.map((comment) => ({
+      id: comment.id,
+      userId: comment.userId,
+      text: comment.text,
+      createdAt: comment.createdAt.toISOString()
+    })),
+    result: this.result,
+    refunded: this.refunded,
+    bettingClosed: this.deadline <= new Date()
+  }
+}
+
 module.exports = mongoose.model('Prediction', predictionSchema)
