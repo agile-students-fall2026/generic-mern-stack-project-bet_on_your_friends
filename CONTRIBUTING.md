@@ -148,6 +148,12 @@ We use MongoDB Atlas for data storage + mongoose to interact with the database. 
 
 The back-end will automatically connect to MongoDB Atlas when started.
 
+### JWT Setup
+
+We also use JSON Web Tokens (JWT) for user authentication. You can generate a secret by running the command `openssl rand -hex 32` in your terminal and setting the result as `JWT_SECRET` in `back-end/.env`.
+
+`JWT_EXP_DAYS` determines how many days a token is valid for (60 by default in `.env.example`). Not sure if we need to remind you, but you should NEVER, EVER, commit the JWT secret or `.env` file.
+
 ### Terminal 1 - Back-end (localhost:3000)
 
 ```
