@@ -100,6 +100,9 @@ describe('PATCH /api/users/:userId/password', () => {
     // assert -> rejected because the current password is incorrect
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Your current password is incorrect.')
+
+    // not a token problem -> front-end keeps user logged in so they can fix field
+    expect(res.body).to.not.have.property('tokenRejected')
   })
 
   // setup for tests for each password rule

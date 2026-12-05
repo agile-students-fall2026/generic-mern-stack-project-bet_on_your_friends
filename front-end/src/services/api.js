@@ -73,9 +73,9 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   // 400 and 500 errors
   // keep the status code so pages can handle errors (like 404) differently
   if (!response.ok) {
-    // token was missing, invalid, or expired -> send user back to Log In
-    // log in and create account aren't included since a wrong password there is also a 401
-    if (response.status === 401 && !path.startsWith('/api/auth/')) {
+    // only clear session when back-end rejected token (missing, invalid or expired)
+    // other 401s, like a wrong password, stay on page so user can fix field
+    if (response.status === 401 && data?.tokenRejected) {
       removeToken()
       window.dispatchEvent(new Event(sessionEndedEvent))
     }

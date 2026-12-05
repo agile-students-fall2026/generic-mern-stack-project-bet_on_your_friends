@@ -2,6 +2,12 @@
 const jwt = require('jsonwebtoken')
 const User = require('../models/User.js')
 
+// 401 for a missing, invalid or expired token
+// tokenRejected lets front-end tell this apart from other 401s
+function rejectToken(res, error = 'Please log in to continue.') {
+  return res.status(401).json({ error, tokenRejected: true })
+}
+
 // reject a missing, invalid, or expired token, else set req.user to the logged-in user
 async function requireAuth(req, res, next) {
   // front-end sends token in the header as "Authorization: Bearer <token>"
@@ -9,7 +15,7 @@ async function requireAuth(req, res, next) {
 
   // no token -> user isn't logged in
   if (scheme !== 'Bearer' || !token) {
-    return res.status(401).json({ error: 'Please log in to continue.' })
+    return rejectToken(res)
   }
 
   let payload
@@ -23,7 +29,7 @@ async function requireAuth(req, res, next) {
         ? 'Your session has expired. Please log in again.'
         : 'Please log in to continue.'
 
-    return res.status(401).json({ error })
+    return rejectToken(res, error)
   }
 
   let user
@@ -39,7 +45,7 @@ async function requireAuth(req, res, next) {
 
   // token is real but account was deleted
   if (!user) {
-    return res.status(401).json({ error: 'Please log in to continue.' })
+    return rejectToken(res)
   }
 
   // routes afterwards can use logged-in user

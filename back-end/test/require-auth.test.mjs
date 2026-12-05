@@ -103,6 +103,7 @@ describe('requireAuth middleware', function () {
     // assert -> asked to log in
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Please log in to continue.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 
   it('returns a 401 error when the token is not sent as a Bearer token', async () => {
@@ -115,6 +116,7 @@ describe('requireAuth middleware', function () {
     // assert -> asked to log in
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Please log in to continue.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 
   it('returns a 401 error when the token was signed with a different secret', async () => {
@@ -127,6 +129,7 @@ describe('requireAuth middleware', function () {
     // assert -> fake token rejected
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Please log in to continue.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 
   it('returns a 401 error when the token is not a JWT', async () => {
@@ -138,6 +141,7 @@ describe('requireAuth middleware', function () {
     // assert -> invalid token rejected
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Please log in to continue.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 
   it('returns a 401 error when the token has expired', async () => {
@@ -153,6 +157,7 @@ describe('requireAuth middleware', function () {
     // assert -> asked to log in again
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Your session has expired. Please log in again.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 
   it('returns a 401 error when the account no longer exists', async () => {
@@ -169,5 +174,6 @@ describe('requireAuth middleware', function () {
     // assert -> deleted account can't use its old token
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Please log in to continue.')
+    expect(res.body.tokenRejected).to.equal(true)
   })
 })

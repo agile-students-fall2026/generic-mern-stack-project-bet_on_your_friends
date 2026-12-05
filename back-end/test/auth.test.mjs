@@ -152,6 +152,7 @@ describe('POST /api/auth/login', function () {
     expect(res).to.have.status(401)
     expect(res.body.error).to.equal('Incorrect email or password.')
     expect(res.body).to.not.have.property('token')
+    expect(res.body).to.not.have.property('tokenRejected')
   })
 
   it('returns a 400 error when the email or password is empty', async () => {
