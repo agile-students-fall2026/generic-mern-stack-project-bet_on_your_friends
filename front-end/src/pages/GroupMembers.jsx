@@ -107,9 +107,10 @@ function GroupMembers() {
     try {
       // upload image, then save its URL as group picture
       const uploadedUrl = await uploadImage(file)
+      // back-end uses the token to check the user is an admin
       const updatedGroup = await apiRequest(`/api/groups/${group.id}`, {
         method: 'PATCH',
-        body: { userId: user.id, photoUrl: uploadedUrl }
+        body: { photoUrl: uploadedUrl }
       })
 
       setGroup(updatedGroup)
@@ -145,11 +146,8 @@ function GroupMembers() {
     setLeaving(true)
 
     try {
-      // back-end removes user and picks a new admin or deletes the group if needed
-      await apiRequest(`/api/groups/${group.id}/leave`, {
-        method: 'POST',
-        body: { userId: user.id }
-      })
+      // back-end removes the user from the token and picks a new admin or deletes the group if needed
+      await apiRequest(`/api/groups/${group.id}/leave`, { method: 'POST' })
 
       // return to my groups with notification
       navigate('/groups', {

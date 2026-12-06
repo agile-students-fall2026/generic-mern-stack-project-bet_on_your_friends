@@ -1,14 +1,19 @@
-// tests for the create group, group details, members, group picture, join group, and leave group routes
+// tests for the create group, my groups, group details, members, invite, group picture, join group, leave group, and leaderboard routes
+import 'dotenv/config'
 import { use, expect } from 'chai'
 import { default as chaiHttp, request } from 'chai-http'
+import mongoose from 'mongoose'
+import { randomUUID } from 'crypto'
+import fs from 'fs'
 import app from '../app.js'
 import data from '../data/index.js'
-import fs from 'fs'
+import User from '../models/User.js'
+import Group from '../models/Group.js'
 
 use(chaiHttp)
 
 // save test images in uploads folder so picture URLs point to real uploads
-const testImages = ['maya.png', 'movie-night.png', 'rivals.png']
+const testImages = ['movie-night.png', 'rivals.png']
 const uploadsFolder = new URL('../uploads/', import.meta.url)
 
 before(() => {
@@ -23,400 +28,774 @@ after(() => {
 
 const { db, resetData } = data
 
-describe('GET /api/groups/:groupId', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
+// send a request as a logged-in user with their JWT
+function requestAs(user, method, path) {
+  return request.execute(app)[method](path).set('Authorization', `Bearer ${user.generateJWT()}`)
+}
+
+// save an account in the test database
+// unique email so it never conflicts with other tests
+function createUser(name) {
+  return User.create({
+    name,
+    email: `${name.split(' ')[0].toLowerCase()}-${randomUUID()}@example.com`,
+    dateOfBirth: '1992-10-28',
+    password: 'Password123'
   })
+}
 
-  it('sends back the group details', async () => {
-    // arrange -> Roommate Rivals (g1) with Maya (u1) as its admin
+// unique 6-character invite code so test groups never conflict with other groups
+function testInviteCode() {
+  return randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
+}
 
-    // act -> get the group's details
-  const res = await request.execute(app).get('/api/groups/g1')
+// valid MongoDB id that no group has
+const missingGroupId = new mongoose.Types.ObjectId().toString()
 
-    // assert -> invite code, invite setting, member limit, and member/admin lists retrieved
-    expect(res).to.have.status(200)
-    expect(res.body).to.include({
-      inviteCode: 'ROOM26',
-      whoCanInvite: 'all',
-      memberLimit: 5
+describe('Group routes', function () {
+  // allow more time for requests to MongoDB Atlas
+  this.timeout(60000)
+
+  const originalJWTSecret = process.env.JWT_SECRET
+  const originalJWTExpDays = process.env.JWT_EXP_DAYS
+
+  // accounts saved in test database for every test
+  let maya, jordan, priya, sam, alex
+
+  // groups saved in test database before each test
+  let rivals, gym, family
+
+  // connect to separate test database and save the accounts
+  before(async () => {
+    if (!process.env.MONGODB_URI) {
+      throw new Error('MONGODB_URI is not set')
+    }
+
+    // temporary JWT secret for testing
+    process.env.JWT_SECRET = randomUUID()
+    process.env.JWT_EXP_DAYS = '60'
+
+    // same MongoDB Atlas cluster but a separate database
+    await mongoose.connect(process.env.MONGODB_URI, {
+      dbName: 'bet_on_your_friends_test'
     })
-    expect(res.body.memberIds).to.have.lengthOf(4)
-    expect(res.body.adminIds).to.deep.equal(['u1'])
+
+    // ensure unique invite code index has been initialized
+    await Group.init()
+
+    maya = await createUser('Maya Chen')
+    jordan = await createUser('Jordan Lee')
+    priya = await createUser('Priya Patel')
+    sam = await createUser('Sam Rivera')
+    alex = await createUser('Alex Kim')
   })
 
-  it('returns a 404 error when the group does not exist', async () => {
-    // arrange -> a group id that isn't in the mock data
-
-    // act -> try to get the group's details
-    const res = await request.execute(app).get('/api/groups/not-a-group')
-
-    // assert -> group not found error
-    expect(res).to.have.status(404)
-    expect(res.body.error).to.equal('This group could not be found.')
-  })
-})
-
-describe('GET /api/groups/:groupId/members', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
-  })
-
-  it("sends back each member's id, name, and admin status", async () => {
-    // arrange -> Roommate Rivals (g1) has 4 members with Maya (u1) as the only admin
-
-    // act -> get the group's members
-    const res = await request.execute(app).get('/api/groups/g1/members')
-
-    // assert -> every member comes back with their name and whether they're an admin
-    expect(res).to.have.status(200)
-    expect(res.body).to.have.lengthOf(4)
-    expect(res.body[0]).to.deep.equal({ id: 'u1', name: 'Maya Chen', photoUrl: null, isAdmin: true })
-    expect(res.body[1]).to.deep.equal({ id: 'u2', name: 'Jordan Lee', photoUrl: null, isAdmin: false })
-  })
-
-  it("sends back a member's uploaded profile picture", async () => {
-    // arrange -> Maya (u1) saves an uploaded profile picture
-    await request.execute(app).patch('/api/users/u1').send({ photoUrl: '/uploads/maya.png' })
-
-    // act -> get members of Roommate Rivals (g1)
-    const res = await request.execute(app).get('/api/groups/g1/members')
-
-    // assert -> other members see Maya's new picture
-    expect(res).to.have.status(200)
-    expect(res.body[0]).to.include({ id: 'u1', photoUrl: '/uploads/maya.png' })
+  // start every test with the same groups
+  beforeEach(async () => {
+    [rivals, gym, family] = await Group.create([
+      // Roommate Rivals -> Maya is the only admin, one spot left
+      {
+        name: 'Roommate Rivals',
+        description: 'Who will finally clean the kitchen first?',
+        whoCanInvite: 'all',
+        inviteCode: testInviteCode(),
+        adminIds: [maya._id],
+        memberIds: [maya._id, jordan._id, priya._id, sam._id],
+        memberLimit: 5,
+        photoSeed: 'roommate-rivals',
+        openPredictions: 3
+      },
+      // Gym Buddies -> full group to test that nobody else can join
+      {
+        name: 'Gym Buddies',
+        description: 'Who skips leg day first?',
+        whoCanInvite: 'all',
+        inviteCode: testInviteCode(),
+        adminIds: [priya._id],
+        memberIds: [priya._id, sam._id],
+        memberLimit: 2,
+        photoSeed: 'gym-buddies'
+      },
+      // Family Group Chat -> group with two admins
+      {
+        name: 'Family Group Chat',
+        description: 'A place to discuss family matters and share updates.',
+        whoCanInvite: 'admins',
+        inviteCode: testInviteCode(),
+        adminIds: [sam._id, alex._id],
+        memberIds: [sam._id, alex._id],
+        memberLimit: 20,
+        photoSeed: 'family-group-chat'
+      }
+    ])
   })
 
-  it('returns a 404 error when the group and its members do not exist', async () => {
-    // arrange -> a group id that isn't in the mock data
-
-    // act -> try to get the group's members
-    const res = await request.execute(app).get('/api/groups/not-a-group/members')
-
-    // assert -> group and its members not found error
-    expect(res).to.have.status(404)
-  })
-})
-
-describe('POST /api/groups', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
-  })
-
-  // valid group details from Maya (u1)
-  function newGroup(changes = {}) {
-    return {
-      name: 'Movie Night',
-      description: 'Who falls asleep first?',
-      whoCanInvite: 'admins',
-      memberLimit: 6,
-      photoSeed: 'movie-night',
-      creatorId: 'u1',
-      ...changes
+  // remove every group a test account is in -> ensures one test doesn't affect another test
+  afterEach(async () => {
+    if (mongoose.connection.readyState === 1) {
+      await Group.deleteMany({
+        memberIds: { $in: [maya, jordan, priya, sam, alex].map((user) => user._id) }
+      })
     }
-  }
-
-  it('creates the group with an invite code and the creator as its admin', async () => {
-    // arrange -> valid group details from Maya (u1)
-    const body = newGroup()
-
-    // act -> create the group and get Maya's groups
-    const res = await request.execute(app).post('/api/groups').send(body)
-    const myGroups = await request.execute(app).get('/api/users/u1/groups')
-
-    // assert -> group was saved with a 6-character code and Maya as its only member and admin
-    expect(res).to.have.status(201)
-    expect(res.body).to.include({ name: 'Movie Night', memberLimit: 6 })
-    expect(res.body.inviteCode).to.match(/^[A-Z0-9]{6}$/)
-    expect(res.body.adminIds).to.deep.equal(['u1'])
-    expect(res.body.memberIds).to.deep.equal(['u1'])
-    expect(myGroups.body.map((group) => group.id)).to.include(res.body.id)
   })
 
-  it('saves an uploaded group picture with new group', async () => {
-    // arrange -> valid group details with an uploaded image's URL
-    const body = newGroup({ photoUrl: '/uploads/movie-night.png' })
-
-    // act -> create group
-    const res = await request.execute(app).post('/api/groups').send(body)
-
-    // assert -> uploaded picture was saved with group
-    expect(res).to.have.status(201)
-    expect(res.body.photoUrl).to.equal('/uploads/movie-night.png')
-  })
-
-  const invalidGroups = [
-    // test for group with no name
-    {
-      problem: 'the name is empty',
-      changes: { name: '' },
-      error: 'Enter a group name.'
-    },
-    // test for group name that is too long
-    {
-      problem: 'the name is longer than 40 characters',
-      changes: { name: 'a'.repeat(41) },
-      error: 'Group name must be 40 characters or less.'
-    },
-    // test for group description that is too long
-    {
-      problem: 'the description is longer than 200 characters',
-      changes: { description: 'a'.repeat(201) },
-      error: 'Description must be 200 characters or less.'
-    },
-    // test for group member limit below the range
-    {
-      problem: 'the member limit is below 2',
-      changes: { memberLimit: 1 },
-      error: 'Member limit must be a whole number from 2 to 20.'
-    },
-    // test for group member limit above the range
-    {
-      problem: 'the member limit is above 20',
-      changes: { memberLimit: 21 },
-      error: 'Member limit must be a whole number from 2 to 20.'
-    },
-    // test for group member limit that isn't a whole number
-    {
-      problem: 'the member limit is not a whole number',
-      changes: { memberLimit: 2.5 },
-      error: 'Member limit must be a whole number from 2 to 20.'
+  // remove accounts + disconnect from database after all tests are completed
+  after(async () => {
+    if (mongoose.connection.readyState === 1) {
+      await User.deleteMany({
+        _id: { $in: [maya, jordan, priya, sam, alex].filter(Boolean).map((user) => user._id) }
+      })
     }
-  ]
 
-  for (const { problem, changes, error } of invalidGroups) {
-    it(`returns a 400 error when ${problem}`, async () => {
-      // arrange -> valid group details with one invalid field
-      const body = newGroup(changes)
-      const groupCount = db.groups.length
+    await mongoose.disconnect()
+
+    // restore original JWT secret
+    if (originalJWTSecret === undefined) {
+      delete process.env.JWT_SECRET
+    } else {
+      process.env.JWT_SECRET = originalJWTSecret
+    }
+
+    // restore original JWT expiration
+    if (originalJWTExpDays === undefined) {
+      delete process.env.JWT_EXP_DAYS
+    } else {
+      process.env.JWT_EXP_DAYS = originalJWTExpDays
+    }
+  })
+
+  describe('POST /api/groups', () => {
+    // valid group details
+    function newGroup(changes = {}) {
+      return {
+        name: 'Movie Night',
+        description: 'Who falls asleep first?',
+        whoCanInvite: 'admins',
+        memberLimit: 6,
+        photoSeed: 'movie-night',
+        ...changes
+      }
+    }
+
+    it('creates the group with an invite code and the creator as its admin', async () => {
+      // arrange -> valid group details from Maya
+
+      // act -> Maya creates the group
+      const res = await requestAs(maya, 'post', '/api/groups').send(newGroup())
+
+      // assert -> group was saved with a 6-character code and Maya as its only member and admin
+      expect(res).to.have.status(201)
+      expect(res.body).to.include({ name: 'Movie Night', memberLimit: 6, photoUrl: null })
+      expect(res.body.inviteCode).to.match(/^[A-Z0-9]{6}$/)
+      expect(res.body.adminIds).to.deep.equal([maya.id])
+      expect(res.body.memberIds).to.deep.equal([maya.id])
+
+      const group = await Group.findById(res.body.id)
+
+      expect(group.name).to.equal('Movie Night')
+      expect(group.isAdmin(maya._id)).to.equal(true)
+    })
+
+    it('uses the logged-in user as the creator instead of creatorId', async () => {
+      // arrange -> Maya's group details with Jordan's id as creatorId
+      const body = newGroup({ creatorId: jordan.id })
+
+      // act -> Maya creates the group
+      const res = await requestAs(maya, 'post', '/api/groups').send(body)
+
+      // assert -> Maya is the creator and Jordan was not added
+      expect(res).to.have.status(201)
+      expect(res.body.adminIds).to.deep.equal([maya.id])
+      expect(res.body.memberIds).to.deep.equal([maya.id])
+    })
+
+    it('trims the name and description', async () => {
+      // arrange -> name and description with spaces around them
+      const body = newGroup({ name: '  Movie Night  ', description: '  Who falls asleep first?  ' })
+
+      // act -> create the group
+      const res = await requestAs(maya, 'post', '/api/groups').send(body)
+
+      // assert -> spaces were removed before saving
+      expect(res).to.have.status(201)
+      expect(res.body).to.include({ name: 'Movie Night', description: 'Who falls asleep first?' })
+    })
+
+    it('saves an uploaded group picture with new group', async () => {
+      // arrange -> valid group details with an uploaded image's URL
+      const body = newGroup({ photoUrl: '/uploads/movie-night.png' })
+
+      // act -> create group
+      const res = await requestAs(maya, 'post', '/api/groups').send(body)
+
+      // assert -> uploaded picture was saved with group
+      expect(res).to.have.status(201)
+      expect(res.body.photoUrl).to.equal('/uploads/movie-night.png')
+    })
+
+    it('picks a random group picture when none was sent', async () => {
+      // arrange -> group details without a picture
+      const body = newGroup({ photoSeed: undefined })
+
+      // act -> create group
+      const res = await requestAs(maya, 'post', '/api/groups').send(body)
+
+      // assert -> random picture seed was saved
+      expect(res).to.have.status(201)
+      expect(res.body.photoSeed).to.be.a('string').and.not.equal('')
+      expect(res.body.photoUrl).to.equal(null)
+    })
+
+    const invalidGroups = [
+      // test for group with no name
+      {
+        problem: 'the name is empty',
+        changes: { name: '' },
+        error: 'Enter a group name.'
+      },
+      // test for group name that isn't text
+      {
+        problem: 'the name is not text',
+        changes: { name: { $gt: '' } },
+        error: 'Enter a group name.'
+      },
+      // test for group name that is too long
+      {
+        problem: 'the name is longer than 40 characters',
+        changes: { name: 'a'.repeat(41) },
+        error: 'Group name must be 40 characters or less.'
+      },
+      // test for group description that is too long
+      {
+        problem: 'the description is longer than 200 characters',
+        changes: { description: 'a'.repeat(201) },
+        error: 'Description must be 200 characters or less.'
+      },
+      // test for group member limit below the range
+      {
+        problem: 'the member limit is below 2',
+        changes: { memberLimit: 1 },
+        error: 'Member limit must be a whole number from 2 to 20.'
+      },
+      // test for group member limit above the range
+      {
+        problem: 'the member limit is above 20',
+        changes: { memberLimit: 21 },
+        error: 'Member limit must be a whole number from 2 to 20.'
+      },
+      // test for group member limit that isn't a whole number
+      {
+        problem: 'the member limit is not a whole number',
+        changes: { memberLimit: 2.5 },
+        error: 'Member limit must be a whole number from 2 to 20.'
+      },
+      // test for group member limit sent as text
+      {
+        problem: 'the member limit is not a number',
+        changes: { memberLimit: '6' },
+        error: 'Member limit must be a whole number from 2 to 20.'
+      },
+      // test for an invite setting that isn't an option
+      {
+        problem: 'who can invite is not an option',
+        changes: { whoCanInvite: 'everyone' },
+        error: 'Choose who can invite friends.'
+      },
+      // test for a random group picture seed that could change the picture URL
+      {
+        problem: 'the picture seed is not letters and numbers',
+        changes: { photoSeed: '../movie-night?x=1' },
+        error: 'Choose a group picture.'
+      },
+      // test for a random group picture seed that is too long
+      {
+        problem: 'the picture seed is longer than 40 characters',
+        changes: { photoSeed: 'a'.repeat(41) },
+        error: 'Choose a group picture.'
+      },
+      // test for a group picture that wasn't uploaded
+      {
+        problem: 'the picture was not uploaded',
+        changes: { photoUrl: 'https://example.com/movie-night.png' },
+        error: 'Please choose an image file.'
+      }
+    ]
+
+    for (const { problem, changes, error } of invalidGroups) {
+      it(`returns a 400 error when ${problem}`, async () => {
+        // arrange -> valid group details with one invalid field
+        const body = newGroup(changes)
+
+        // act -> try to create the group
+        const res = await requestAs(maya, 'post', '/api/groups').send(body)
+
+        // assert -> error explains which field is invalid and no group was saved
+        expect(res).to.have.status(400)
+        expect(res.body.error).to.equal(error)
+        expect(await Group.countDocuments({ memberIds: maya._id })).to.equal(1)
+      })
+    }
+
+    it('returns a 401 error without a token', async () => {
+      // arrange -> valid group details but no token
 
       // act -> try to create the group
-      const res = await request.execute(app).post('/api/groups').send(body)
+      const res = await request.execute(app).post('/api/groups').send(newGroup())
 
-      // assert -> error explains which field is invalid and no group was saved
-      expect(res).to.have.status(400)
-      expect(res.body.error).to.equal(error)
-      expect(db.groups).to.have.lengthOf(groupCount)
+      // assert -> rejected and no group was saved
+      expect(res).to.have.status(401)
+      expect(res.body.tokenRejected).to.equal(true)
+      expect(await Group.exists({ name: 'Movie Night', memberIds: maya._id })).to.equal(null)
     })
-  }
-})
-
-describe('GET /api/groups/invite/:inviteCode', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
   })
 
-  it('sends back the group for a valid invite code', async () => {
-    // arrange -> Roommate Rivals (g1) invite code ROOM26
+  describe('GET /api/users/:userId/groups', () => {
+    it('sends back every group the user is a member of', async () => {
+      // arrange -> Sam is a member of all three groups and Maya is only in Roommate Rivals
 
-    // act -> look up associated invite code
-    const res = await request.execute(app).get('/api/groups/invite/ROOM26')
+      // act -> get Sam's and Maya's groups
+      const samGroups = await requestAs(sam, 'get', `/api/users/${sam.id}/groups`)
+      const mayaGroups = await requestAs(maya, 'get', `/api/users/${maya.id}/groups`)
 
-    // assert -> Roommate Rivals retrieved
-    expect(res).to.have.status(200)
-    expect(res.body).to.include({ id: 'g1', name: 'Roommate Rivals' })
+      // assert -> only their own groups show
+      expect(samGroups).to.have.status(200)
+      expect(samGroups.body.map((group) => group.id)).to.have.members([
+        rivals.id, gym.id, family.id
+      ])
+      expect(mayaGroups.body.map((group) => group.id)).to.deep.equal([rivals.id])
+      expect(mayaGroups.body[0]).to.include({
+        name: 'Roommate Rivals',
+        photoSeed: 'roommate-rivals',
+        openPredictions: 3
+      })
+    })
+
+    it("returns a 403 error for another user's groups", async () => {
+      // arrange -> Alex is logged in but asks for Maya's groups
+
+      // act -> try to get Maya's groups
+      const res = await requestAs(alex, 'get', `/api/users/${maya.id}/groups`)
+
+      // assert -> only your own groups can be viewed
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('You can only view your own groups.')
+    })
+
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token
+
+      // act -> try to get Maya's groups
+      const res = await request.execute(app).get(`/api/users/${maya.id}/groups`)
+
+      // assert -> rejected
+      expect(res).to.have.status(401)
+      expect(res.body.tokenRejected).to.equal(true)
+    })
   })
 
-  it('returns a 404 error for an invalid invite code', async () => {
-    // arrange -> an invalid invite code (NOPE00)
+  describe('GET /api/groups/:groupId', () => {
+    it('sends back the group details to a member', async () => {
+      // arrange -> Roommate Rivals with Maya as its admin
 
-    // act -> look up the invite code
-    const res = await request.execute(app).get('/api/groups/invite/NOPE00')
+      // act -> Jordan gets the group's details
+      const res = await requestAs(jordan, 'get', `/api/groups/${rivals.id}`)
 
-    // assert -> invalid invite error
-    expect(res).to.have.status(404)
-    expect(res.body.error).to.equal('This invite link is invalid or has expired.')
-  })
-})
+      // assert -> invite code, invite setting, member limit, and member/admin lists retrieved
+      expect(res).to.have.status(200)
+      expect(res.body).to.include({
+        id: rivals.id,
+        inviteCode: rivals.inviteCode,
+        whoCanInvite: 'all',
+        memberLimit: 5
+      })
+      expect(res.body.memberIds).to.have.lengthOf(4)
+      expect(res.body.adminIds).to.deep.equal([maya.id])
+    })
 
-describe('POST /api/groups/:groupId/join', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
-  })
+    it('returns a 403 error when the user is not a member', async () => {
+      // arrange -> Alex isn't in Roommate Rivals
 
-  it('adds the user to the group', async () => {
-    // arrange -> Alex (u5) isn't in Roommate Rivals (g1)
-    const body = { userId: 'u5' }
+      // act -> Alex tries to get the group's details
+      const res = await requestAs(alex, 'get', `/api/groups/${rivals.id}`)
 
-    // act -> Alex joins the group and gets the group's members
-    const res = await request.execute(app).post('/api/groups/g1/join').send(body)
-    const members = await request.execute(app).get('/api/groups/g1/members')
+      // assert -> members only error
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('You are not a member of this group.')
+    })
 
-    // assert -> Alex was saved as a new non-admin member
-    expect(res).to.have.status(200)
-    expect(res.body.memberIds).to.include('u5')
-    expect(members.body).to.deep.include({ id: 'u5', name: 'Alex Kim', photoUrl: null, isAdmin: false })
-  })
+    it('returns a 404 error when the group does not exist', async () => {
+      // arrange -> a group id that isn't saved and one that isn't a MongoDB id
 
-  it('does not add the user twice when they join again', async () => {
-    // arrange -> Alex (u5) joins Roommate Rivals (g1), which fills its last spot
-    const body = { userId: 'u5' }
-    await request.execute(app).post('/api/groups/g1/join').send(body)
+      // act -> try to get the groups' details
+      const missing = await requestAs(maya, 'get', `/api/groups/${missingGroupId}`)
+      const invalid = await requestAs(maya, 'get', '/api/groups/not-a-group')
 
-    // act -> Alex sends the same join request again
-    const res = await request.execute(app).post('/api/groups/g1/join').send(body)
+      // assert -> group not found error
+      expect(missing).to.have.status(404)
+      expect(missing.body.error).to.equal('This group could not be found.')
+      expect(invalid).to.have.status(404)
+    })
 
-    // assert -> still 5 members with Alex only once, not a group full error
-    expect(res).to.have.status(200)
-    expect(res.body.memberIds).to.have.lengthOf(5)
-    expect(res.body.memberIds.filter((id) => id === 'u5')).to.have.lengthOf(1)
-  })
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token
 
-  it('returns a 400 error when the group is full', async () => {
-    // arrange -> Gym Buddies (g3) is full without Alex (u5) as a member
-    const body = { userId: 'u5' }
+      // act -> try to get the group's details
+      const res = await request.execute(app).get(`/api/groups/${rivals.id}`)
 
-    // act -> Alex tries to join the group and get the group's members
-    const res = await request.execute(app).post('/api/groups/g3/join').send(body)
-    const members = await request.execute(app).get('/api/groups/g3/members')
-
-    // assert -> group full error with Alex not added
-    expect(res).to.have.status(400)
-    expect(res.body.error).to.equal('This group is full and cannot be joined.')
-    expect(members.body.map((member) => member.id)).to.deep.equal(['u3', 'u4'])
-  })
-})
-
-describe('POST /api/groups/:groupId/leave', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
+      // assert -> rejected
+      expect(res).to.have.status(401)
+      expect(res.body.tokenRejected).to.equal(true)
+    })
   })
 
-  // send leave group request for a user
-  function leaveGroup(groupId, userId) {
-    return request.execute(app).post(`/api/groups/${groupId}/leave`).send({ userId })
-  }
+  describe('GET /api/groups/:groupId/members', () => {
+    it("sends back each member's id, name, and admin status", async () => {
+      // arrange -> Roommate Rivals has 4 members with Maya as the only admin
 
-  it('removes a member from the group', async () => {
-    // arrange -> Jordan (u2) is a member of Roommate Rivals (g1) but not an admin
+      // act -> get the group's members
+      const res = await requestAs(maya, 'get', `/api/groups/${rivals.id}/members`)
 
-    // act -> Jordan leaves the group, then get the group's details
-    const res = await leaveGroup('g1', 'u2')
-    const group = await request.execute(app).get('/api/groups/g1')
+      // assert -> every member comes back with their name and whether they're an admin
+      expect(res).to.have.status(200)
+      expect(res.body).to.have.lengthOf(4)
+      expect(res.body[0]).to.deep.equal({ id: maya.id, name: 'Maya Chen', photoUrl: null, isAdmin: true })
+      expect(res.body[1]).to.deep.equal({ id: jordan.id, name: 'Jordan Lee', photoUrl: null, isAdmin: false })
+    })
 
-    // assert -> Jordan has left and Maya (u1) is still admin
-    expect(res).to.have.status(200)
-    expect(group.body.memberIds).to.deep.equal(['u1', 'u3', 'u4'])
-    expect(group.body.adminIds).to.deep.equal(['u1'])
+    it("sends back a member's display name and uploaded profile picture", async () => {
+      // arrange -> Maya has a display name and uploaded profile picture
+      await User.updateOne(
+        { _id: maya._id },
+        { displayName: 'Maya C.', photoUrl: '/uploads/maya.png' }
+      )
+
+      // act -> Jordan gets the group's members, then Maya's profile is reset for other tests
+      const res = await requestAs(jordan, 'get', `/api/groups/${rivals.id}/members`)
+      await User.updateOne({ _id: maya._id }, { $unset: { displayName: 1, photoUrl: 1 } })
+
+      // assert -> other members see Maya's display name and picture
+      expect(res).to.have.status(200)
+      expect(res.body[0]).to.include({ id: maya.id, name: 'Maya C.', photoUrl: '/uploads/maya.png' })
+    })
+
+    it('returns a 403 error when the user is not a member', async () => {
+      // arrange -> Alex isn't in Roommate Rivals
+
+      // act -> Alex tries to get the group's members
+      const res = await requestAs(alex, 'get', `/api/groups/${rivals.id}/members`)
+
+      // assert -> members only error
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('You are not a member of this group.')
+    })
+
+    it('returns a 404 error when the group and its members do not exist', async () => {
+      // arrange -> a group id that isn't saved
+
+      // act -> try to get the group's members
+      const res = await requestAs(maya, 'get', `/api/groups/${missingGroupId}/members`)
+
+      // assert -> group and its members not found error
+      expect(res).to.have.status(404)
+    })
   })
 
-  it('makes next member admin when last admin leaves', async () => {
-    // arrange -> Maya (u1) is the only admin of Roommate Rivals (g1) and Jordan (u2) is next
+  describe('GET /api/groups/invite/:inviteCode', () => {
+    it('sends back the group for a valid invite code', async () => {
+      // arrange -> Alex isn't in Roommate Rivals but has its invite code
 
-    // act -> Maya leaves group, then get the group's details
-    const res = await leaveGroup('g1', 'u1')
-    const group = await request.execute(app).get('/api/groups/g1')
+      // act -> look up the invite code in lowercase
+      const res = await requestAs(alex, 'get', `/api/groups/invite/${rivals.inviteCode.toLowerCase()}`)
 
-    // assert -> Maya has left and Jordan is now group's admin
-    expect(res).to.have.status(200)
-    expect(group.body.memberIds).to.deep.equal(['u2', 'u3', 'u4'])
-    expect(group.body.adminIds).to.deep.equal(['u2'])
+      // assert -> Roommate Rivals retrieved
+      expect(res).to.have.status(200)
+      expect(res.body).to.include({ id: rivals.id, name: 'Roommate Rivals' })
+    })
+
+    it('returns a 404 error for an invalid invite code', async () => {
+      // arrange -> an invite code no group has
+      const inviteCode = testInviteCode()
+
+      // act -> look up the invite code
+      const res = await requestAs(alex, 'get', `/api/groups/invite/${inviteCode}`)
+
+      // assert -> invalid invite error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This invite link is invalid or has expired.')
+    })
+
+    it('returns a 404 error for an invite code in the wrong format', async () => {
+      // arrange -> invite code that isn't 6 letters and numbers
+      const inviteCode = encodeURIComponent('ROOM26!')
+
+      // act -> look up the invite code
+      const res = await requestAs(alex, 'get', `/api/groups/invite/${inviteCode}`)
+
+      // assert -> invalid invite error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This invite link is invalid or has expired.')
+    })
+
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token
+
+      // act -> try to look up the invite code
+      const res = await request.execute(app).get(`/api/groups/invite/${rivals.inviteCode}`)
+
+      // assert -> rejected
+      expect(res).to.have.status(401)
+      expect(res.body.tokenRejected).to.equal(true)
+    })
   })
 
-  it('deletes the group when its last member leaves', async () => {
-    // arrange -> Sam (u4) leaves Gym Buddies (g3), so Priya (u3) is last member
-    await leaveGroup('g3', 'u4')
+  describe('POST /api/groups/:groupId/join', () => {
+    it('adds the logged-in user to the group instead of userId', async () => {
+      // arrange -> Alex isn't in Roommate Rivals and sends Jordan's id as userId
+      const body = { userId: jordan.id }
 
-    // act -> Priya leaves group, then try to get the group's details
-    const res = await leaveGroup('g3', 'u3')
-    const group = await request.execute(app).get('/api/groups/g3')
+      // act -> Alex joins the group and gets the group's members
+      const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`).send(body)
+      const members = await requestAs(alex, 'get', `/api/groups/${rivals.id}/members`)
 
-    // assert -> group no longer exists
-    expect(res).to.have.status(200)
-    expect(group).to.have.status(404)
+      // assert -> Alex was saved as a new non-admin member
+      expect(res).to.have.status(200)
+      expect(res.body.memberIds).to.include(alex.id)
+      expect(members.body).to.deep.include({ id: alex.id, name: 'Alex Kim', photoUrl: null, isAdmin: false })
+    })
+
+    it('does not add the user twice when they join again', async () => {
+      // arrange -> Alex joins Roommate Rivals, which fills its last spot
+      await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+
+      // act -> Alex sends the same join request again
+      const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+
+      // assert -> still 5 members with Alex only once, not a group full error
+      expect(res).to.have.status(200)
+      expect(res.body.memberIds).to.have.lengthOf(5)
+      expect(res.body.memberIds.filter((id) => id === alex.id)).to.have.lengthOf(1)
+    })
+
+    it('returns a 400 error when the group is full', async () => {
+      // arrange -> Gym Buddies is full without Alex as a member
+
+      // act -> Alex tries to join the group
+      const res = await requestAs(alex, 'post', `/api/groups/${gym.id}/join`)
+
+      // assert -> group full error with Alex not added
+      expect(res).to.have.status(400)
+      expect(res.body.error).to.equal('This group is full and cannot be joined.')
+
+      const group = await Group.findById(gym._id)
+
+      expect(group.toPublicGroup().memberIds).to.deep.equal([priya.id, sam.id])
+    })
+
+    it('only lets one user take the last spot when two join at once', async () => {
+      // arrange -> Roommate Rivals has one spot left and Alex and Taylor aren't members
+      const taylor = await createUser('Taylor Brooks')
+
+      try {
+        // act -> Alex and Taylor join at the same time
+        const results = await Promise.all([
+          requestAs(alex, 'post', `/api/groups/${rivals.id}/join`),
+          requestAs(taylor, 'post', `/api/groups/${rivals.id}/join`)
+        ])
+
+        // assert -> one joined, the other got the group full error, and the limit held
+        expect(results.map((res) => res.status).sort()).to.deep.equal([200, 400])
+
+        const group = await Group.findById(rivals._id)
+
+        expect(group.memberIds).to.have.lengthOf(5)
+      } finally {
+        await User.deleteOne({ _id: taylor._id })
+      }
+    })
+
+    it('returns a 404 error when the group does not exist', async () => {
+      // arrange -> a group id that isn't saved
+
+      // act -> Alex tries to join the group
+      const res = await requestAs(alex, 'post', `/api/groups/${missingGroupId}/join`)
+
+      // assert -> group not found error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This group could not be found.')
+    })
+
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token, Alex's id in the body
+      const body = { userId: alex.id }
+
+      // act -> try to join Roommate Rivals
+      const res = await request.execute(app).post(`/api/groups/${rivals.id}/join`).send(body)
+
+      // assert -> rejected and nobody was added
+      expect(res).to.have.status(401)
+      expect((await Group.findById(rivals._id)).memberIds).to.have.lengthOf(4)
+    })
   })
 
-  it('returns a 400 error when the user is not a member', async () => {
-    // arrange -> Alex (u5) isn't a member of Roommate Rivals (g1)
+  describe('POST /api/groups/:groupId/leave', () => {
+    // send leave group request as a user and get the group from the database
+    async function leaveGroup(user, group) {
+      const res = await requestAs(user, 'post', `/api/groups/${group.id}/leave`)
+      const updated = await Group.findById(group._id)
 
-    // act -> Alex tries to leave group, then get the group's details
-    const res = await leaveGroup('g1', 'u5')
-    const group = await request.execute(app).get('/api/groups/g1')
+      return { res, group: updated?.toPublicGroup() }
+    }
 
-    // assert -> not a member error
-    expect(res).to.have.status(400)
-    expect(res.body.error).to.equal('You are not a member of this group.')
-    expect(group.body.memberIds).to.deep.equal(['u1', 'u2', 'u3', 'u4'])
+    it('removes a member from the group', async () => {
+      // arrange -> Jordan is a member of Roommate Rivals but not an admin
+
+      // act -> Jordan leaves the group
+      const { res, group } = await leaveGroup(jordan, rivals)
+
+      // assert -> Jordan has left and Maya is still admin
+      expect(res).to.have.status(200)
+      expect(res.body.message).to.equal('You left the group.')
+      expect(group.memberIds).to.deep.equal([maya.id, priya.id, sam.id])
+      expect(group.adminIds).to.deep.equal([maya.id])
+    })
+
+    it('makes next member admin when last admin leaves', async () => {
+      // arrange -> Maya is the only admin of Roommate Rivals and Jordan is next
+
+      // act -> Maya leaves group
+      const { res, group } = await leaveGroup(maya, rivals)
+
+      // assert -> Maya has left and Jordan is now group's admin
+      expect(res).to.have.status(200)
+      expect(group.memberIds).to.deep.equal([jordan.id, priya.id, sam.id])
+      expect(group.adminIds).to.deep.equal([jordan.id])
+    })
+
+    it('deletes the group when its last member leaves', async () => {
+      // arrange -> Sam leaves Gym Buddies, so Priya is last member
+      await leaveGroup(sam, gym)
+
+      // act -> Priya leaves group
+      const { res, group } = await leaveGroup(priya, gym)
+
+      // assert -> group no longer exists
+      expect(res).to.have.status(200)
+      expect(group).to.equal(undefined)
+    })
+
+    it('returns a 400 error when the user is not a member', async () => {
+      // arrange -> Alex isn't a member of Roommate Rivals
+
+      // act -> Alex tries to leave group
+      const { res, group } = await leaveGroup(alex, rivals)
+
+      // assert -> not a member error
+      expect(res).to.have.status(400)
+      expect(res.body.error).to.equal('You are not a member of this group.')
+      expect(group.memberIds).to.deep.equal([maya.id, jordan.id, priya.id, sam.id])
+    })
+
+    it('keeps other admin when one of two admins leaves', async () => {
+      // arrange -> Family Group Chat has two admins: Sam and Alex
+
+      // act -> Sam leaves group
+      const { res, group } = await leaveGroup(sam, family)
+
+      // assert -> Alex is only member left and is still the only admin
+      expect(res).to.have.status(200)
+      expect(group.memberIds).to.deep.equal([alex.id])
+      expect(group.adminIds).to.deep.equal([alex.id])
+    })
+
+    it('returns a 404 error when the group does not exist', async () => {
+      // arrange -> a group id that isn't saved
+
+      // act -> Maya tries to leave group
+      const res = await requestAs(maya, 'post', `/api/groups/${missingGroupId}/leave`)
+
+      // assert -> group not found error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This group could not be found.')
+    })
+
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token, Jordan's id in the body
+      const body = { userId: jordan.id }
+
+      // act -> try to leave Roommate Rivals
+      const res = await request.execute(app).post(`/api/groups/${rivals.id}/leave`).send(body)
+
+      // assert -> rejected and Jordan is still a member
+      expect(res).to.have.status(401)
+      expect((await Group.findById(rivals._id)).isMember(jordan._id)).to.equal(true)
+    })
   })
 
-  it('keeps other admin when one of two admins leaves', async () => {
-    // arrange -> Family Group Chat (g4) has two admins: Sam (u4) and Alex (u5)
+  describe('PATCH /api/groups/:groupId', () => {
+    // send change group picture request as a user
+    function changeGroupPhoto(user, photoUrl) {
+      return requestAs(user, 'patch', `/api/groups/${rivals.id}`).send({ photoUrl })
+    }
 
-    // act -> Sam leaves group, then get the group's details
-    const res = await leaveGroup('g4', 'u4')
-    const group = await request.execute(app).get('/api/groups/g4')
+    it('lets an admin change the group picture', async () => {
+      // arrange -> Maya is admin of Roommate Rivals
 
-    // assert -> Alex is only member left and is still the only admin
-    expect(res).to.have.status(200)
-    expect(group.body.memberIds).to.deep.equal(['u5'])
-    expect(group.body.adminIds).to.deep.equal(['u5'])
-  })
+      // act -> Maya changes picture
+      const res = await changeGroupPhoto(maya, '/uploads/rivals.png')
 
-  it('returns a 404 error when the group does not exist', async () => {
-    // arrange -> a group id that isn't in the mock data
+      // assert -> new picture was saved
+      expect(res).to.have.status(200)
+      expect(res.body.photoUrl).to.equal('/uploads/rivals.png')
+      expect((await Group.findById(rivals._id)).photoUrl).to.equal('/uploads/rivals.png')
+    })
 
-    // act -> Maya (u1) tries to leave group
-    const res = await leaveGroup('not-a-group', 'u1')
+    it('returns a 400 error when the picture was not uploaded', async () => {
+      // arrange -> Maya is an admin but picture URL is from another site
 
-    // assert -> group not found error
-    expect(res).to.have.status(404)
-    expect(res.body.error).to.equal('This group could not be found.')
-  })
-})
+      // act -> Maya tries to change picture
+      const res = await changeGroupPhoto(maya, 'https://example.com/rivals.png')
 
-describe('PATCH /api/groups/:groupId', () => {
-  // start every test with the same mock data
-  beforeEach(() => {
-    resetData()
-  })
+      // assert -> image error and picture wasn't changed
+      expect(res).to.have.status(400)
+      expect(res.body.error).to.equal('Please choose an image file.')
+      expect((await Group.findById(rivals._id)).photoUrl).to.equal(null)
+    })
 
-  // send change group picture request
-  function changeGroupPhoto(userId, photoUrl) {
-    return request.execute(app).patch('/api/groups/g1').send({ userId, photoUrl })
-  }
+    it('returns a 403 error when a member who is not an admin changes the picture', async () => {
+      // arrange -> Jordan is a member of Roommate Rivals but not an admin
 
-  it('lets an admin change the group picture', async () => {
-    // arrange -> Maya (u1) is admin of Roommate Rivals (g1)
+      // act -> Jordan tries to change picture
+      const res = await changeGroupPhoto(jordan, '/uploads/rivals.png')
 
-    // act -> Maya changes picture, then get the group's details
-    const res = await changeGroupPhoto('u1', '/uploads/rivals.png')
-    const group = await request.execute(app).get('/api/groups/g1')
+      // assert -> admin only error and picture wasn't changed
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('Only admins can change the group picture.')
+      expect((await Group.findById(rivals._id)).photoUrl).to.equal(null)
+    })
 
-    // assert -> new picture was saved
-    expect(res).to.have.status(200)
-    expect(group.body.photoUrl).to.equal('/uploads/rivals.png')
-  })
+    it('returns a 404 error when the group does not exist', async () => {
+      // arrange -> a group id that isn't saved
 
-  it('returns a 400 error when the picture was not uploaded', async () => {
-    // arrange -> Maya (u1) is an admin but picture URL is from another site
+      // act -> Maya tries to change its picture
+      const res = await requestAs(maya, 'patch', `/api/groups/${missingGroupId}`)
+        .send({ photoUrl: '/uploads/rivals.png' })
 
-    // act -> Maya tries to change picture, then get the group's details
-    const res = await changeGroupPhoto('u1', 'https://example.com/rivals.png')
-    const group = await request.execute(app).get('/api/groups/g1')
+      // assert -> group not found error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This group could not be found.')
+    })
 
-    // assert -> image error and picture wasn't changed
-    expect(res).to.have.status(400)
-    expect(res.body.error).to.equal('Please choose an image file.')
-    expect(group.body).to.not.have.property('photoUrl')
-  })
+    it('returns a 401 error without a token', async () => {
+      // arrange -> no token, Maya's id in the body
+      const body = { userId: maya.id, photoUrl: '/uploads/rivals.png' }
 
-  it('returns a 403 error when a member who is not an admin changes the picture', async () => {
-    // arrange -> Jordan (u2) is a member of Roommate Rivals (g1) but not an admin
+      // act -> try to change the picture
+      const res = await request.execute(app).patch(`/api/groups/${rivals.id}`).send(body)
 
-    // act -> Jordan tries to change picture, then get group's details
-    const res = await changeGroupPhoto('u2', '/uploads/rivals.png')
-    const group = await request.execute(app).get('/api/groups/g1')
-
-    // assert -> admin only error and picture wasn't changed
-    expect(res).to.have.status(403)
-    expect(res.body.error).to.equal('Only admins can change the group picture.')
-    expect(group.body).to.not.have.property('photoUrl')
+      // assert -> rejected and picture wasn't changed
+      expect(res).to.have.status(401)
+      expect((await Group.findById(rivals._id)).photoUrl).to.equal(null)
+    })
   })
 })
 

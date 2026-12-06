@@ -1,6 +1,8 @@
 // routes for /api/users -> a user's account settings and groups
 const express = require('express')
 const { db, toPublicUser, isUploadedImage } = require('../data')
+const Group = require('../models/Group.js')
+const requireAuth = require('../middleware/requireAuth.js')
 
 const router = express.Router()
 
@@ -124,17 +126,22 @@ router.patch('/:userId/password', (req, res) => {
 })
 
 // my groups -> GET /api/users/:userId/groups
-router.get('/:userId/groups', (req, res) => {
-  const user = db.users.find((account) => account.id === req.params.userId)
-
-  // no account with this id
-  if (!user) {
-    return res.status(404).json({ error: 'This account does not exist.' })
+// only the logged-in user from the token can see their groups
+router.get('/:userId/groups', requireAuth, async (req, res) => {
+  // userId in the URL must be the logged-in user
+  if (req.params.userId !== req.user.id) {
+    return res.status(403).json({ error: 'You can only view your own groups.' })
   }
 
-  const userGroups = db.groups.filter((group) => group.memberIds.includes(user.id))
+  try {
+    const userGroups = await Group.find({ memberIds: req.user._id })
 
-  res.json(userGroups)
+    res.json(userGroups.map((group) => group.toPublicGroup()))
+  } catch (err) {
+    console.error('Unable to load groups:', err.name, err.message)
+
+    return res.status(500).json({ error: 'Unable to load groups. Please try again.' })
+  }
 })
 
 // my bets -> GET /api/users/:userId/bets

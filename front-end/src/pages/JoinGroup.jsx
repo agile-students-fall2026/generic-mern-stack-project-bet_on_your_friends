@@ -48,11 +48,8 @@ function JoinGroup() {
     setJoining(true)
 
     try {
-      // back-end adds the user or sends an error if group is full
-      await apiRequest(`/api/groups/${group.id}/join`, {
-        method: 'POST',
-        body: { userId: user.id }
-      })
+      // back-end adds the user from the token or sends an error if group is full
+      await apiRequest(`/api/groups/${group.id}/join`, { method: 'POST' })
 
       navigate('/groups', { state: { joinedGroupName: group.name } })
     } catch (joinError) {

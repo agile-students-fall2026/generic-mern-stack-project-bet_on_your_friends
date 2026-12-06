@@ -1,4 +1,5 @@
-// hard-coded mock user groups JSON data until actual database is set up and connected
+// starting groups -> saved to MongoDB by seed.js
+// leaderboard and prediction routes still read these until they're connected to MongoDB
 const seedGroups = [
   {
     id: 'g1',
@@ -56,10 +57,4 @@ const seedGroups = [
   }
 ]
 
-// check if group has reached member limit (if any)
-function isGroupFull(group) {
-  return group.memberLimit != null && group.memberIds.length >= group.memberLimit
-}
-
-module.exports = { seedGroups, isGroupFull }
-
+module.exports = { seedGroups }
