@@ -1,7 +1,13 @@
 // routes for creating, viewing, updating, joining, and leaving groups -> /api/groups
 const express = require('express')
+const mongoose = require('mongoose')
 const { randomInt, randomUUID } = require('crypto')
-const { db, isGroupFull, isUploadedImage } = require('../data')
+const { body, matchedData } = require('express-validator')
+const { db, isUploadedImage } = require('../data')
+const Group = require('../models/Group.js')
+const User = require('../models/User.js')
+const requireAuth = require('../middleware/requireAuth.js')
+const validate = require('../middleware/validate.js')
 
 const router = express.Router()
 
@@ -19,19 +25,74 @@ const inviteOptions = ['all', 'admins']
 // characters for invite codes and length
 const inviteCodeCharacters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 const inviteCodeLength = 6
+const inviteCodePattern = /^[A-Z0-9]{6}$/
 
-// find a group by its id
-function findGroup(groupId) {
-  return db.groups.find((group) => group.id === groupId)
-}
+// random group picture seed -> letters, numbers, dashes, and underscores
+const photoSeedPattern = /^[\w-]{1,40}$/
 
-// find a user by their id
-function findUser(userId) {
-  return db.users.find((user) => user.id === userId)
+// errors shared by more than one route
+const groupNotFound = 'This group could not be found.'
+const notMember = 'You are not a member of this group.'
+const notUploadedImage = 'Please choose an image file.'
+
+// group fields checked with express-validator before anything reaches MongoDB
+const groupValidation = [
+  body('name')
+    .isString().withMessage('Enter a group name.')
+    .bail()
+    .trim()
+    .notEmpty().withMessage('Enter a group name.')
+    .bail()
+    .isLength({ max: maxNameLength })
+    .withMessage(`Group name must be ${maxNameLength} characters or less.`),
+  // optional description -> empty when nothing was sent
+  body('description')
+    .default('')
+    .isString().withMessage(`Description must be ${maxDescriptionLength} characters or less.`)
+    .bail()
+    .trim()
+    .isLength({ max: maxDescriptionLength })
+    .withMessage(`Description must be ${maxDescriptionLength} characters or less.`),
+  // member limit must be a whole number in the allowed range
+  body('memberLimit')
+    .custom((memberLimit) =>
+      Number.isInteger(memberLimit) && memberLimit >= minMember && memberLimit <= maxMember
+    )
+    .withMessage(`Member limit must be a whole number from ${minMember} to ${maxMember}.`),
+  body('whoCanInvite')
+    .isString().withMessage('Choose who can invite friends.')
+    .bail()
+    .isIn(inviteOptions).withMessage('Choose who can invite friends.'),
+  // random group picture if none was picked
+  body('photoSeed')
+    .optional({ values: 'falsy' })
+    .isString().withMessage('Choose a group picture.')
+    .bail()
+    .trim()
+    .matches(photoSeedPattern).withMessage('Choose a group picture.'),
+  // group picture must be an image uploaded to /api/uploads
+  body('photoUrl')
+    .optional({ values: 'falsy' })
+    .custom(isUploadedImage).withMessage(notUploadedImage)
+]
+
+// group picture checked with express-validator before it is saved
+const photoValidation = [
+  body('photoUrl')
+    .custom(isUploadedImage).withMessage(notUploadedImage)
+]
+
+// find a group by its id or null if there isn't one
+async function findGroup(groupId) {
+  if (!mongoose.isObjectIdOrHexString(groupId)) {
+    return null
+  }
+
+  return Group.findById(groupId)
 }
 
 // randomly generated 6-character available invite code
-function createInviteCode() {
+async function createInviteCode() {
   let inviteCode = ''
 
   for (let i = 0; i < inviteCodeLength; i++) {
@@ -39,240 +100,242 @@ function createInviteCode() {
   }
 
   // retry if unavailable
-  if (db.groups.some((group) => group.inviteCode === inviteCode)) {
+  if (await Group.exists({ inviteCode })) {
     return createInviteCode()
   }
 
   return inviteCode
 }
 
+// log the real problem and send back a general error
+function serverError(res, action, err) {
+  console.error(`Unable to ${action}:`, err.name, err.message)
+
+  return res.status(500).json({ error: `Unable to ${action}. Please try again.` })
+}
+
 // create group -> POST /api/groups
-router.post('/', (req, res) => {
-  const {
-    name,
-    description = '',
-    whoCanInvite,
-    memberLimit,
-    photoSeed,
-    photoUrl,
-    creatorId
-  } = req.body ?? {}
+// logged-in user from the token is the group's creator
+router.post('/', requireAuth, groupValidation, validate, async (req, res) => {
+  // trimmed group fields from express-validator
+  const { name, description, whoCanInvite, memberLimit, photoSeed, photoUrl } = matchedData(req)
 
-  const creator = findUser(creatorId)
-
-  // group creator must have account
-  if (!creator) {
-    return res.status(404).json({ error: 'This account does not exist.' })
-  }
-
-  // group name is required
-  if (typeof name !== 'string' || name.trim() === '') {
-    return res.status(400).json({ error: 'Enter a group name.' })
-  }
-
-  if (name.trim().length > maxNameLength) {
-    return res
-      .status(400)
-      .json({ error: `Group name must be ${maxNameLength} characters or less.` })
-  }
-
-  // optional description with character limit
-  if (
-    typeof description !== 'string' ||
-    description.trim().length > maxDescriptionLength
-  ) {
-    return res
-      .status(400)
-      .json({ error: `Description must be ${maxDescriptionLength} characters or less.` })
-  }
-
-  // member limit must be a whole number in the allowed range
-  if (
-    !Number.isInteger(memberLimit) ||
-    memberLimit < minMember ||
-    memberLimit > maxMember
-  ) {
-    return res.status(400).json({
-      error: `Member limit must be a whole number from ${minMember} to ${maxMember}.`
+  try {
+    // public groups are not implement in the frontend, but it is fully extensible in the back-end
+    // creator is group's first member and admin
+    const group = await Group.create({
+      name,
+      description,
+      visibility: 'private',
+      whoCanInvite,
+      inviteCode: await createInviteCode(),
+      adminIds: [req.user._id],
+      memberIds: [req.user._id],
+      memberLimit,
+      photoSeed: photoSeed || randomUUID(),
+      photoUrl: photoUrl || null
     })
+
+    res.status(201).json(group.toPublicGroup())
+  } catch (err) {
+    return serverError(res, 'create group', err)
   }
-
-  if (!inviteOptions.includes(whoCanInvite)) {
-    return res.status(400).json({ error: 'Choose who can invite friends.' })
-  }
-
-  // public groups are not implement in the frontend, but it is fully extensible in the back-end
-  // creator is group's first member and admin
-  const group = {
-    id: randomUUID(),
-    name: name.trim(),
-    description: description.trim(),
-    visibility: 'private',
-    whoCanInvite: whoCanInvite,
-    inviteCode: createInviteCode(),
-    adminIds: [creator.id],
-    memberIds: [creator.id],
-    memberLimit: memberLimit,
-    // random group picture if none was picked
-    photoSeed: typeof photoSeed === 'string' && photoSeed !== '' ? photoSeed : randomUUID(),
-    // uploaded group picture
-    photoUrl: isUploadedImage(photoUrl) ? photoUrl : null,
-    openPredictions: 0
-  }
-
-  db.groups.push(group)
-
-  res.status(201).json(group)
 })
 
 // group from an invite link -> GET /api/groups/invite/:inviteCode
-router.get('/invite/:inviteCode', (req, res) => {
+// any logged-in user with the code can see the group so they can join it
+router.get('/invite/:inviteCode', requireAuth, async (req, res) => {
   // invite codes are capital letters and numbers so lowercase codes still match
   const inviteCode = req.params.inviteCode.toUpperCase()
-  const group = db.groups.find((match) => match.inviteCode === inviteCode)
 
-  // no matching group 404 error
-  if (!group) {
-    return res
-      .status(404)
-      .json({ error: 'This invite link is invalid or has expired.' })
+  try {
+    const group = inviteCodePattern.test(inviteCode) ? await Group.findOne({ inviteCode }) : null
+
+    // no matching group 404 error
+    if (!group) {
+      return res
+        .status(404)
+        .json({ error: 'This invite link is invalid or has expired.' })
+    }
+
+    res.json(group.toPublicGroup())
+  } catch (err) {
+    return serverError(res, 'load invite', err)
   }
-
-  res.json(group)
 })
 
 // group details -> GET /api/groups/:groupId
 // includes invite code, who can invite, member limit, and member/admin lists
-router.get('/:groupId', (req, res) => {
-  const group = findGroup(req.params.groupId)
+router.get('/:groupId', requireAuth, async (req, res) => {
+  try {
+    const group = await findGroup(req.params.groupId)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
+    }
+
+    // only members can view group details
+    if (!group.isMember(req.user._id)) {
+      return res.status(403).json({ error: notMember })
+    }
+
+    res.json(group.toPublicGroup())
+  } catch (err) {
+    return serverError(res, 'load group', err)
   }
-
-  res.json(group)
 })
 
-// change group picture -> PATCH /api/groups/:groupId with { userId, photoUrl }
-router.patch('/:groupId', (req, res) => {
-  const group = findGroup(req.params.groupId)
+// change group picture -> PATCH /api/groups/:groupId with { photoUrl }
+router.patch('/:groupId', requireAuth, photoValidation, validate, async (req, res) => {
+  const { photoUrl } = matchedData(req)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
+  try {
+    const group = await findGroup(req.params.groupId)
+
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
+    }
+
+    // only admins can change group picture
+    if (!group.isAdmin(req.user._id)) {
+      return res.status(403).json({ error: 'Only admins can change the group picture.' })
+    }
+
+    group.photoUrl = photoUrl
+    await group.save()
+
+    res.json(group.toPublicGroup())
+  } catch (err) {
+    return serverError(res, 'change group picture', err)
   }
-
-  // req.body is undefined when nothing was sent so fall back to an empty object
-  const { userId, photoUrl } = req.body ?? {}
-
-  // only admins can change group picture
-  if (!group.adminIds.includes(userId)) {
-    return res.status(403).json({ error: 'Only admins can change the group picture.' })
-  }
-
-  // group picture must be an image uploaded to /api/uploads
-  if (!isUploadedImage(photoUrl)) {
-    return res.status(400).json({ error: 'Please choose an image file.' })
-  }
-
-  group.photoUrl = photoUrl
-
-  res.json(group)
 })
 
 // group members -> GET /api/groups/:groupId/members
-router.get('/:groupId/members', (req, res) => {
-  const group = findGroup(req.params.groupId)
+router.get('/:groupId/members', requireAuth, async (req, res) => {
+  try {
+    const group = await findGroup(req.params.groupId)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
-  }
-
-  const members = group.memberIds.map((memberId) => {
-    const member = findUser(memberId)
-
-    return {
-      id: memberId,
-      name: member?.displayName || member?.name || 'Unknown member',
-      // uploaded profile picture or null for random
-      photoUrl: member?.photoUrl ?? null,
-      isAdmin: group.adminIds.includes(memberId)
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
     }
-  })
 
-  res.json(members)
+    // only members can view group members
+    if (!group.isMember(req.user._id)) {
+      return res.status(403).json({ error: notMember })
+    }
+
+    // every member's account in one query
+    const users = await User.find({ _id: { $in: group.memberIds } })
+
+    // keep members in the order they joined
+    const members = group.memberIds.map((memberId) => {
+      const member = users.find((user) => user._id.equals(memberId))
+
+      return {
+        id: memberId.toString(),
+        name: member?.displayName || member?.name || 'Unknown member',
+        // uploaded profile picture or null for random
+        photoUrl: member?.photoUrl ?? null,
+        isAdmin: group.isAdmin(memberId)
+      }
+    })
+
+    res.json(members)
+  } catch (err) {
+    return serverError(res, 'load members', err)
+  }
 })
 
-// join group -> POST /api/groups/:groupId/join with { userId }
-router.post('/:groupId/join', (req, res) => {
-  const group = findGroup(req.params.groupId)
+// join group -> POST /api/groups/:groupId/join
+// logged-in user from the token joins the group
+router.post('/:groupId/join', requireAuth, async (req, res) => {
+  try {
+    const group = await findGroup(req.params.groupId)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
+    }
+
+    // nothing to add if already a member
+    if (group.isMember(req.user._id)) {
+      return res.json(group.toPublicGroup())
+    }
+
+    // add user only if they aren't a member and group isn't full
+    const joinedGroup = await Group.findOneAndUpdate(
+      {
+        _id: group._id,
+        memberIds: { $ne: req.user._id },
+        $expr: { $lt: [{ $size: '$memberIds' }, '$memberLimit'] }
+      },
+      { $push: { memberIds: req.user._id } },
+      { returnDocument: 'after' }
+    )
+
+    if (!joinedGroup) {
+      const latestGroup = await findGroup(req.params.groupId)
+
+      if (latestGroup?.isMember(req.user._id)) {
+        return res.json(latestGroup.toPublicGroup())
+      }
+
+      // unable to join if member limit hit
+      return res
+        .status(400)
+        .json({ error: 'This group is full and cannot be joined.' })
+    }
+
+    res.json(joinedGroup.toPublicGroup())
+  } catch (err) {
+    return serverError(res, 'join group', err)
   }
-
-  // req.body is undefined when nothing was sent so fall back to an empty object
-  const { userId } = req.body ?? {}
-  const user = findUser(userId)
-
-  if (!user) {
-    return res.status(404).json({ error: 'This account does not exist.' })
-  }
-
-  // nothing to add if already a member
-  if (group.memberIds.includes(user.id)) {
-    return res.json(group)
-  }
-
-  // unable to join if member limit hit
-  if (isGroupFull(group)) {
-    return res
-      .status(400)
-      .json({ error: 'This group is full and cannot be joined.' })
-  }
-
-  group.memberIds.push(user.id)
-
-  res.json(group)
 })
 
-// leave group -> POST /api/groups/:groupId/leave with { userId }
-router.post('/:groupId/leave', (req, res) => {
-  const group = findGroup(req.params.groupId)
+// leave group -> POST /api/groups/:groupId/leave
+// logged-in user from the token leaves the group
+router.post('/:groupId/leave', requireAuth, async (req, res) => {
+  try {
+    const group = await findGroup(req.params.groupId)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
+    }
+
+    // remove user from group's members and admins, only if they're a member
+    const updatedGroup = await Group.findOneAndUpdate(
+      { _id: group._id, memberIds: req.user._id },
+      { $pull: { memberIds: req.user._id, adminIds: req.user._id } },
+      { returnDocument: 'after' }
+    )
+
+    // only members can leave a group
+    if (!updatedGroup) {
+      return res.status(400).json({ error: notMember })
+    }
+
+    if (updatedGroup.memberIds.length === 0) {
+      // no one left, so delete
+      await Group.deleteOne({ _id: group._id, memberIds: { $size: 0 } })
+    } else if (updatedGroup.adminIds.length === 0) {
+      // make next member admin if last admin leaves
+      const nextAdminId = updatedGroup.memberIds[0]
+
+      await Group.updateOne(
+        { _id: group._id, adminIds: { $size: 0 }, memberIds: nextAdminId },
+        { $push: { adminIds: nextAdminId } }
+      )
+    }
+
+    res.json({ message: 'You left the group.' })
+  } catch (err) {
+    return serverError(res, 'leave group', err)
   }
-
-  // req.body is undefined when nothing was sent so fall back to an empty object
-  const { userId } = req.body ?? {}
-
-  // position of user in member list (-1 if not member)
-  const memIndex = group.memberIds.indexOf(userId)
-
-  // only members can leave a group
-  if (memIndex === -1) {
-    return res.status(400).json({ error: 'You are not a member of this group.' })
-  }
-
-  // remove user from group's members and admins
-  group.memberIds.splice(memIndex, 1)
-  group.adminIds = group.adminIds.filter((adminId) => adminId !== userId)
-
-  if (group.memberIds.length === 0) {
-    // no one left, so delete
-    db.groups.splice(db.groups.indexOf(group), 1)
-  } else if (group.adminIds.length === 0) {
-    // make next member admin if last admin leaves
-    group.adminIds.push(group.memberIds[0])
-  }
-
-  res.json({ message: 'You left the group.' })
 })
 
 // leaderboard -> GET /api/groups/:groupId/leaderboard
-// Group members ordered by available coin balance. Highest shown first. 
+// Group members ordered by available coin balance. Highest shown first.
 router.get('/:groupId/leaderboard', (req, res) => {
-  const group = findGroup(req.params.groupId)
+  const group = db.groups.find((item) => item.id === req.params.groupId)
 
   if (!group) {
     return res.status(404).json({ error: 'This group could not be found.' })

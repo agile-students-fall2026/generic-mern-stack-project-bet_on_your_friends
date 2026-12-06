@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import Toast from '../components/Toast'
-import { useAuth } from '../context/auth'
 import { apiRequest, uploadImage, showFallbackPhoto } from '../services/api'
 import { getRandomGroupPhotoSeed } from '../services/groups'
 
@@ -40,7 +39,6 @@ const maxMember = 20
 
 function CreateGroup() {
   const navigate = useNavigate()
-  const { user } = useAuth()
 
   // group name, description, and invite permissions
   const [name, setName] = useState('')
@@ -151,8 +149,7 @@ function CreateGroup() {
           whoCanInvite,
           memberLimit: Number(memberLimit),
           photoSeed,
-          photoUrl,
-          creatorId: user.id
+          photoUrl
         }
       })
 

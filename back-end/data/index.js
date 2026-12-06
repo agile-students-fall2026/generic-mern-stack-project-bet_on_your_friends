@@ -1,6 +1,6 @@
 // in-memory mock data that every route reads from and changes
 const { seedUsers, toPublicUser } = require('./users')
-const { seedGroups, isGroupFull } = require('./groups')
+const { seedGroups } = require('./groups')
 const { seedPredictions } = require('./predictions')
 const fs = require('fs')
 const path = require('path')
@@ -30,4 +30,4 @@ function isUploadedImage(url) {
   )
 }
 
-module.exports = { db, resetData, toPublicUser, isGroupFull, isUploadedImage }
+module.exports = { db, resetData, toPublicUser, isUploadedImage }
