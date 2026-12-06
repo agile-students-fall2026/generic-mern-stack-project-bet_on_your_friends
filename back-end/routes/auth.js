@@ -209,12 +209,20 @@ router.post('/signup', async (req, res) => { // database operations return promi
       password
     })
 
-    // generate a JWT so user can log in after creating account
-    const token = newUser.generateJWT()
+    // make sure JWT configuration is valid before saving account
+    if (
+      !process.env.JWT_SECRET ||
+      !/^[1-9]\d*$/.test(process.env.JWT_EXP_DAYS ?? '')
+    ) {
+      throw new Error('JWT configuration is missing or invalid')
+    }
 
     // save account to MongoDB
     // user model hashes password before saving
     await newUser.save()
+
+    // generate a JWT so user can log in after creating account
+    const token = newUser.generateJWT()
 
     // new account was successfully created,
     // send back new user without their password
@@ -230,7 +238,7 @@ router.post('/signup', async (req, res) => { // database operations return promi
       })
     }
 
-    console.error('Unable to create account:', err.name)
+    console.error('Unable to create account:', err.name, err.message)
 
     return res.status(500).json({ // fall back in case all else goes wrong (internal server error)
       error: 'Unable to create account. Please try again.'
