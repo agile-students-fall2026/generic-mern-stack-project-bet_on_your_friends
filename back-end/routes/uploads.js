@@ -4,6 +4,7 @@ const multer = require('multer')
 const fs = require('fs')
 const path = require('path')
 const { randomUUID } = require('crypto')
+const requireAuth = require('../middleware/requireAuth.js')
 
 const router = express.Router()
 
@@ -43,7 +44,8 @@ const upload = multer({
 })
 
 // upload image -> POST /api/uploads with an "image" file in form data
-router.post('/', (req, res) => {
+// only logged-in users can upload, so token is checked before any file is saved
+router.post('/', requireAuth, (req, res) => {
   upload.single('image')(req, res, (error) => {
     // multer errors, such as a file that's too big
     if (error) {
