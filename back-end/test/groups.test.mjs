@@ -5,14 +5,12 @@ import { default as chaiHttp, request } from 'chai-http'
 import mongoose from 'mongoose'
 import { randomUUID } from 'crypto'
 import app from '../app.js'
-import data from '../data/index.js'
 import User from '../models/User.js'
 import Group from '../models/Group.js'
 import Image from '../models/Image.js'
 
 use(chaiHttp)
 
-const { db, resetData } = data
 
 // send a request as a logged-in user with their JWT
 function requestAs(user, method, path) {
@@ -802,52 +800,54 @@ describe('Group routes', function () {
       expect((await Group.findById(rivals._id)).photoUrl).to.equal(null)
     })
   })
-})
 
-describe('GET /api/groups/:groupId/leaderboard', () => {
-  // Start each test with the original balances.
-  beforeEach(() => {
-    resetData()
-  })
+  describe('GET /api/groups/:groupId/leaderboard', () => {
+    // Start each test with the same saved coin balances.
+    beforeEach(async () => {
+      await Promise.all([
+        User.updateOne({ _id: maya._id }, { coinBalance: 1200 }),
+        User.updateOne({ _id: jordan._id }, { coinBalance: 1100 }),
+        User.updateOne({ _id: priya._id }, { coinBalance: 2300 }),
+        User.updateOne({ _id: sam._id }, { coinBalance: 800 })
+      ])
+    })
 
-  it('returns group members from highest balance to lowest', async () => {
-    // arrange -> the group has four members with different coin balances
+    it('returns group members from highest balance to lowest', async () => {
+      // arrange -> the setup gives the four members different balances
 
-    // act -> get the group's leaderboard
-    const res = await request.execute(app).get('/api/groups/g1/leaderboard')
+      // act -> Jordan opens the group's leaderboard
+      const res = await requestAs(jordan, 'get', `/api/groups/${rivals.id}/leaderboard`)
 
-    // assert -> only the group's members appear, highest balance first
-    expect(res).to.have.status(200)
-    expect(res.body.map((member) => member.id)).to.deep.equal([
-      'u3', 'u1', 'u2', 'u4'
-    ])
-  })
+      // assert -> only the group's members appear, highest balance first
+      expect(res).to.have.status(200)
+      expect(res.body.map((member) => member.id)).to.deep.equal([
+        priya.id, maya.id, jordan.id, sam.id
+      ])
+    })
 
-  it('returns a 404 for a group that does not exist', async () => {
-    // arrange -> this group id does not exist
+    it('returns a 404 for a group that does not exist', async () => {
+      // arrange -> missingGroupId is an ID with no saved group
 
-    // act -> request its leaderboard
-    const res = await request.execute(app).get(
-      '/api/groups/not-a-group/leaderboard'
-    )
+      // act -> Maya requests the leaderboard for that group
+      const res = await requestAs(maya, 'get', `/api/groups/${missingGroupId}/leaderboard`)
 
-    // assert -> the route returns a group not found error
-    expect(res).to.have.status(404)
-    expect(res.body.error).to.equal('This group could not be found.')
-  })
+      // assert -> the route returns a group not found error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This group could not be found.')
+    })
 
-  it('keeps members with equal balances together', async () => {
-    // arrange -> give u1 and u2 equal balances
-    db.users.find((user) => user.id === 'u1').coinBalance = 1200
-    db.users.find((user) => user.id === 'u2').coinBalance = 1200
+    it('keeps members with equal balances together', async () => {
+      // arrange -> give Jordan the same balance as Maya
+      await User.updateOne({ _id: jordan._id }, { coinBalance: 1200 })
 
-    // act -> get the leaderboard with those balances
-    const res = await request.execute(app).get('/api/groups/g1/leaderboard')
+      // act -> Jordan opens the leaderboard
+      const res = await requestAs(jordan, 'get', `/api/groups/${rivals.id}/leaderboard`)
 
-    // assert -> equal balances appear together in descending order
-    expect(res).to.have.status(200)
-    expect(res.body.map((member) => member.coinBalance)).to.deep.equal([
-      2300, 1200, 1200, 800
-    ])
+      // assert -> tied balances appear next to each other
+      expect(res).to.have.status(200)
+      expect(res.body.map((member) => member.coinBalance)).to.deep.equal([
+        2300, 1200, 1200, 800
+      ])
+    })
   })
 })
