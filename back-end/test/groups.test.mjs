@@ -4,27 +4,13 @@ import { use, expect } from 'chai'
 import { default as chaiHttp, request } from 'chai-http'
 import mongoose from 'mongoose'
 import { randomUUID } from 'crypto'
-import fs from 'fs'
 import app from '../app.js'
 import data from '../data/index.js'
 import User from '../models/User.js'
 import Group from '../models/Group.js'
+import Image from '../models/Image.js'
 
 use(chaiHttp)
-
-// save test images in uploads folder so picture URLs point to real uploads
-const testImages = ['movie-night.png', 'rivals.png']
-const uploadsFolder = new URL('../uploads/', import.meta.url)
-
-before(() => {
-  fs.mkdirSync(uploadsFolder, { recursive: true })
-  for (const image of testImages) fs.writeFileSync(new URL(image, uploadsFolder), 'test image')
-})
-
-// delete test images after all tests
-after(() => {
-  for (const image of testImages) fs.rmSync(new URL(image, uploadsFolder), { force: true })
-})
 
 const { db, resetData } = data
 
@@ -42,6 +28,17 @@ function createUser(name) {
     dateOfBirth: '1992-10-28',
     password: 'Password123'
   })
+}
+
+// save a test image in MongoDB so picture URLs point to a real upload
+async function createImage(user) {
+  const image = await Image.create({
+    data: Buffer.from('test image'),
+    contentType: 'image/png',
+    uploadedBy: user._id
+  })
+
+  return image.toUrl()
 }
 
 // unique 6-character invite code so test groups never conflict with other groups
@@ -64,6 +61,9 @@ describe('Group routes', function () {
 
   // groups saved in test database before each test
   let rivals, gym, family
+
+  // URLs of uploaded group and profile pictures
+  let movieNightPhotoUrl, rivalsPhotoUrl, mayaPhotoUrl
 
   // connect to separate test database and save the accounts
   before(async () => {
@@ -88,6 +88,10 @@ describe('Group routes', function () {
     priya = await createUser('Priya Patel')
     sam = await createUser('Sam Rivera')
     alex = await createUser('Alex Kim')
+
+    movieNightPhotoUrl = await createImage(maya)
+    rivalsPhotoUrl = await createImage(maya)
+    mayaPhotoUrl = await createImage(maya)
   })
 
   // start every test with the same groups
@@ -139,12 +143,13 @@ describe('Group routes', function () {
     }
   })
 
-  // remove accounts + disconnect from database after all tests are completed
+  // remove accounts and their images + disconnect from database after all tests are completed
   after(async () => {
     if (mongoose.connection.readyState === 1) {
-      await User.deleteMany({
-        _id: { $in: [maya, jordan, priya, sam, alex].filter(Boolean).map((user) => user._id) }
-      })
+      const userIds = [maya, jordan, priya, sam, alex].filter(Boolean).map((user) => user._id)
+
+      await Image.deleteMany({ uploadedBy: { $in: userIds } })
+      await User.deleteMany({ _id: { $in: userIds } })
     }
 
     await mongoose.disconnect()
@@ -223,14 +228,14 @@ describe('Group routes', function () {
 
     it('saves an uploaded group picture with new group', async () => {
       // arrange -> valid group details with an uploaded image's URL
-      const body = newGroup({ photoUrl: '/uploads/movie-night.png' })
+      const body = newGroup({ photoUrl: movieNightPhotoUrl })
 
       // act -> create group
       const res = await requestAs(maya, 'post', '/api/groups').send(body)
 
       // assert -> uploaded picture was saved with group
       expect(res).to.have.status(201)
-      expect(res.body.photoUrl).to.equal('/uploads/movie-night.png')
+      expect(res.body.photoUrl).to.equal(movieNightPhotoUrl)
     })
 
     it('picks a random group picture when none was sent', async () => {
@@ -466,7 +471,7 @@ describe('Group routes', function () {
       // arrange -> Maya has a display name and uploaded profile picture
       await User.updateOne(
         { _id: maya._id },
-        { displayName: 'Maya C.', photoUrl: '/uploads/maya.png' }
+        { displayName: 'Maya C.', photoUrl: mayaPhotoUrl }
       )
 
       // act -> Jordan gets the group's members, then Maya's profile is reset for other tests
@@ -475,7 +480,7 @@ describe('Group routes', function () {
 
       // assert -> other members see Maya's display name and picture
       expect(res).to.have.status(200)
-      expect(res.body[0]).to.include({ id: maya.id, name: 'Maya C.', photoUrl: '/uploads/maya.png' })
+      expect(res.body[0]).to.include({ id: maya.id, name: 'Maya C.', photoUrl: mayaPhotoUrl })
     })
 
     it('returns a 403 error when the user is not a member', async () => {
@@ -741,12 +746,12 @@ describe('Group routes', function () {
       // arrange -> Maya is admin of Roommate Rivals
 
       // act -> Maya changes picture
-      const res = await changeGroupPhoto(maya, '/uploads/rivals.png')
+      const res = await changeGroupPhoto(maya, rivalsPhotoUrl)
 
       // assert -> new picture was saved
       expect(res).to.have.status(200)
-      expect(res.body.photoUrl).to.equal('/uploads/rivals.png')
-      expect((await Group.findById(rivals._id)).photoUrl).to.equal('/uploads/rivals.png')
+      expect(res.body.photoUrl).to.equal(rivalsPhotoUrl)
+      expect((await Group.findById(rivals._id)).photoUrl).to.equal(rivalsPhotoUrl)
     })
 
     it('returns a 400 error when the picture was not uploaded', async () => {
@@ -765,7 +770,7 @@ describe('Group routes', function () {
       // arrange -> Jordan is a member of Roommate Rivals but not an admin
 
       // act -> Jordan tries to change picture
-      const res = await changeGroupPhoto(jordan, '/uploads/rivals.png')
+      const res = await changeGroupPhoto(jordan, rivalsPhotoUrl)
 
       // assert -> admin only error and picture wasn't changed
       expect(res).to.have.status(403)
@@ -778,7 +783,7 @@ describe('Group routes', function () {
 
       // act -> Maya tries to change its picture
       const res = await requestAs(maya, 'patch', `/api/groups/${missingGroupId}`)
-        .send({ photoUrl: '/uploads/rivals.png' })
+        .send({ photoUrl: rivalsPhotoUrl })
 
       // assert -> group not found error
       expect(res).to.have.status(404)
@@ -787,7 +792,7 @@ describe('Group routes', function () {
 
     it('returns a 401 error without a token', async () => {
       // arrange -> no token, Maya's id in the body
-      const body = { userId: maya.id, photoUrl: '/uploads/rivals.png' }
+      const body = { userId: maya.id, photoUrl: rivalsPhotoUrl }
 
       // act -> try to change the picture
       const res = await request.execute(app).patch(`/api/groups/${rivals.id}`).send(body)

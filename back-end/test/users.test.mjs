@@ -4,27 +4,13 @@ import { use, expect } from 'chai'
 import { default as chaiHttp, request } from 'chai-http'
 import mongoose from 'mongoose'
 import { randomUUID } from 'crypto'
-import fs from 'fs'
 import app from '../app.js'
 import User from '../models/User.js'
 import Group from '../models/Group.js'
 import Prediction from '../models/Prediction.js'
+import Image from '../models/Image.js'
 
 use(chaiHttp)
-
-// save test images in uploads folder so picture URLs point to real uploads
-const testImages = ['maya.png']
-const uploadsFolder = new URL('../uploads/', import.meta.url)
-
-before(() => {
-  fs.mkdirSync(uploadsFolder, { recursive: true })
-  for (const image of testImages) fs.writeFileSync(new URL(image, uploadsFolder), 'test image')
-})
-
-// delete test images after all tests
-after(() => {
-  for (const image of testImages) fs.rmSync(new URL(image, uploadsFolder), { force: true })
-})
 
 // starting password for every test account
 const password = 'Password@123'
@@ -50,6 +36,17 @@ function findWithPassword(user) {
   return User.findById(user._id).select('+password')
 }
 
+// save a test image in MongoDB so picture URLs point to a real upload
+async function createImage(user) {
+  const image = await Image.create({
+    data: Buffer.from('test image'),
+    contentType: 'image/png',
+    uploadedBy: user._id
+  })
+
+  return image.toUrl()
+}
+
 describe('User account routes', function () {
   // allow more time for requests to MongoDB Atlas
   this.timeout(60000)
@@ -59,6 +56,9 @@ describe('User account routes', function () {
 
   // accounts saved in test database for every test
   let maya, jordan
+
+  // URL of Maya's uploaded profile picture
+  let mayaPhotoUrl
 
   // connect to separate test database and save the accounts
   before(async () => {
@@ -78,6 +78,8 @@ describe('User account routes', function () {
     // saved once for every test -> each password is only hashed once
     maya = await createUser('Maya Chen')
     jordan = await createUser('Jordan Lee')
+
+    mayaPhotoUrl = await createImage(maya)
   })
 
   // undo Maya's profile and password changes in one update -> ensures one test doesn't affect another test
@@ -90,12 +92,13 @@ describe('User account routes', function () {
     }
   })
 
-  // remove accounts + disconnect from database after all tests are completed
+  // remove accounts and their images + disconnect from database after all tests are completed
   after(async () => {
     if (mongoose.connection.readyState === 1) {
-      await User.deleteMany({
-        _id: { $in: [maya, jordan].filter(Boolean).map((user) => user._id) }
-      })
+      const userIds = [maya, jordan].filter(Boolean).map((user) => user._id)
+
+      await Image.deleteMany({ uploadedBy: { $in: userIds } })
+      await User.deleteMany({ _id: { $in: userIds } })
     }
 
     await mongoose.disconnect()
@@ -348,7 +351,7 @@ describe('User account routes', function () {
 
     it('saves a new display name and profile picture in MongoDB', async () => {
       // arrange -> a new display name and an uploaded image's URL
-      const body = { displayName: '  Maya C  ', photoUrl: '/uploads/maya.png' }
+      const body = { displayName: '  Maya C  ', photoUrl: mayaPhotoUrl }
 
       // act -> update Maya's profile
       const res = await updateProfile(body)
@@ -358,13 +361,13 @@ describe('User account routes', function () {
       expect(res.body).to.include({
         id: maya.id,
         displayName: 'Maya C',
-        photoUrl: '/uploads/maya.png'
+        photoUrl: mayaPhotoUrl
       })
       expect(res.body).to.not.have.property('password')
 
       const user = await User.findById(maya._id)
 
-      expect(user).to.include({ displayName: 'Maya C', photoUrl: '/uploads/maya.png' })
+      expect(user).to.include({ displayName: 'Maya C', photoUrl: mayaPhotoUrl })
     })
 
     it('only changes the fields that were sent', async () => {
@@ -372,14 +375,14 @@ describe('User account routes', function () {
       await updateProfile({ displayName: 'Maya C' })
 
       // act -> update only her profile picture
-      const res = await updateProfile({ photoUrl: '/uploads/maya.png' })
+      const res = await updateProfile({ photoUrl: mayaPhotoUrl })
 
       // assert -> display name was kept and password still works
       expect(res).to.have.status(200)
 
       const user = await findWithPassword(maya)
 
-      expect(user).to.include({ displayName: 'Maya C', photoUrl: '/uploads/maya.png' })
+      expect(user).to.include({ displayName: 'Maya C', photoUrl: mayaPhotoUrl })
       expect(user.validPassword(password)).to.equal(true)
     })
 
@@ -412,8 +415,8 @@ describe('User account routes', function () {
     })
 
     it('returns a 400 error when the profile picture was not uploaded', async () => {
-      // arrange -> a picture URL with no matching uploaded image
-      const body = { photoUrl: '/uploads/nonexistent.png' }
+      // arrange -> a picture URL with no matching image in MongoDB
+      const body = { photoUrl: `/api/uploads/${new mongoose.Types.ObjectId()}` }
 
       // act -> try to update Maya's profile
       const res = await updateProfile(body)

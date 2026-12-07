@@ -3,9 +3,10 @@ const express = require('express')
 const mongoose = require('mongoose')
 const { randomInt, randomUUID } = require('crypto')
 const { body, matchedData } = require('express-validator')
-const { db, isUploadedImage } = require('../data')
+const { db } = require('../data')
 const Group = require('../models/Group.js')
 const User = require('../models/User.js')
+const Image = require('../models/Image.js')
 const requireAuth = require('../middleware/requireAuth.js')
 const validate = require('../middleware/validate.js')
 
@@ -73,13 +74,13 @@ const groupValidation = [
   // group picture must be an image uploaded to /api/uploads
   body('photoUrl')
     .optional({ values: 'falsy' })
-    .custom(isUploadedImage).withMessage(notUploadedImage)
+    .custom((photoUrl) => Image.isUploadedImage(photoUrl)).withMessage(notUploadedImage)
 ]
 
 // group picture checked with express-validator before it is saved
 const photoValidation = [
   body('photoUrl')
-    .custom(isUploadedImage).withMessage(notUploadedImage)
+    .custom((photoUrl) => Image.isUploadedImage(photoUrl)).withMessage(notUploadedImage)
 ]
 
 // find a group by its id or null if there isn't one

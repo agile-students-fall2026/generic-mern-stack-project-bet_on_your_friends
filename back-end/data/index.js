@@ -2,8 +2,6 @@
 const { seedUsers, toPublicUser } = require('./users')
 const { seedGroups } = require('./groups')
 const { seedPredictions } = require('./predictions')
-const fs = require('fs')
-const path = require('path')
 
 // routes always use db.users, db.groups, and db.predictions so resetData() can swap in fresh copies
 const db = {
@@ -21,13 +19,4 @@ function resetData() {
 
 resetData()
 
-// check that a picture URL points to an image uploaded to /api/uploads
-function isUploadedImage(url) {
-  return (
-    typeof url === 'string' &&
-    /^\/uploads\/[\w-]+\.(png|jpg)$/.test(url) &&
-    fs.existsSync(path.join(__dirname, '..', url))
-  )
-}
-
-module.exports = { db, resetData, toPublicUser, isUploadedImage }
+module.exports = { db, resetData, toPublicUser }

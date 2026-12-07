@@ -1,6 +1,5 @@
 // import and instantiate express
 const express = require("express") // CommonJS import style!
-const path = require('path') // handles file and directory paths
 const app = express() // instantiate an Express object
 
 // routers that hold each group of api routes
@@ -12,9 +11,6 @@ const uploadsRouter = require('./routes/uploads')
 
 // decode JSON-formatted incoming POST data so routes can read req.body
 app.use(express.json())
-
-// serve uploaded images as static files -> /uploads/:filename
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')))
 
 // some starter logic just so that localhost can boot up for now
 app.get('/', (req, res) => {
@@ -29,7 +25,7 @@ app.use('/api/users', usersRouter)
 app.use('/api/groups', groupsRouter)
 app.use('/api', predictionsRouter)
 
-// image upload route -> /api/uploads
+// image upload and view routes -> /api/uploads and /api/uploads/:imageId
 app.use('/api/uploads', uploadsRouter)
 
 // export the express app we created to make it available to other modules
