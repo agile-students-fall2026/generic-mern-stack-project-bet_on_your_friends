@@ -1,81 +1,66 @@
-import { use, expect } from 'chai'
-import { default as chaiHttp, request } from 'chai-http'
+import { expect } from 'chai'
+import { request } from 'chai-http'
 import app from '../app.js'
-import data from '../data/index.js'
+import Prediction from '../models/Prediction.js'
+import Group from '../models/Group.js'
+import { setupPredictions, validPrediction } from './helpers/predictions.mjs'
 
-use(chaiHttp)
-const { db, resetData } = data
-let requester
+describe('Creating predictions', function () {
+  this.timeout(60000)
+  const f = setupPredictions()
 
-function validPrediction() {
-  return {
-    userId: 'u1',
-    question: 'Will our team finish on Friday?',
-    outcomes: ['Yes', 'No'],
-    deadline: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
-    stake: 25
-  }
-}
-
-describe('Creating predictions', () => {
-  before(() => { requester = request.execute(app).keepOpen() })
-  after((done) => requester.close(done))
-  beforeEach(() => resetData())
-
-  it('creates a prediction and updates the group count', async () => {
-    // Arrange
-    const form = validPrediction()
-    // Act
-    const res = await requester.post('/api/groups/g1/predictions').send(form)
-    // Assert
+  it('saves a prediction and updates the group count', async () => {
+    const res = await f.request('post', `/api/groups/${f.group.id}/predictions`).send(validPrediction())
     expect(res).to.have.status(201)
-    expect(res.body).to.include({ creatorId: 'u1', groupId: 'g1', stake: 25 })
+    expect(res.body).to.include({ creatorId: f.users[0].id, groupId: f.group.id, stake: 25 })
     expect(res.body.bets).to.deep.equal([])
-    expect(db.groups[0].openPredictions).to.equal(4)
-    expect(new Set(db.predictions.map((item) => item.id)).size).to.equal(7)
+    expect((await Prediction.findOne({ id: res.body.id })).toPublicPrediction()).to.deep.equal(res.body)
+    expect((await Group.findById(f.group._id)).openPredictions).to.equal(4)
   })
 
   it('accepts the question, outcome, and stake limits', async () => {
-    // Arrange
     const form = {
       ...validPrediction(), question: 'a'.repeat(250), stake: 1000,
       outcomes: ['a'.repeat(250), 'No', 'Maybe', 'Later', 'Never']
     }
-    // Act
-    const res = await requester.post('/api/groups/g1/predictions').send(form)
-    // Assert
+    const res = await f.request('post', `/api/groups/${f.group.id}/predictions`).send(form)
     expect(res).to.have.status(201)
     expect(res.body).to.include({ question: form.question, stake: 1000 })
     expect(res.body.outcomes).to.have.length(5)
   })
 
-  it('rejects invalid fields without saving a prediction', async () => {
-    // Arrange
+  it('rejects invalid fields without changing saved data', async () => {
+    const saved = await f.snapshot()
     const invalid = [
-      { question: ' ' }, { question: 'a'.repeat(251) },
+      { question: ' ' }, { question: 'a'.repeat(251) }, { question: { $gt: '' } },
       { outcomes: ['Yes'] }, { outcomes: ['Yes', ' yes '] },
       { outcomes: ['1', '2', '3', '4', '5', '6'] }, { outcomes: ['Yes', ''] },
       { outcomes: ['a'.repeat(251), 'No'] }, { stake: 0 }, { stake: 1.5 },
-      { stake: 1001 }, { stake: 234567334567654 },
-      { deadline: 'not a date' }, { deadline: new Date(0).toISOString() },
-      { deadline: new Date(Date.now() + 370 * 24 * 60 * 60 * 1000).toISOString() }
+      { stake: 1001 }, { stake: '25' }, { deadline: 'not a date' },
+      { deadline: new Date(0).toISOString() },
+      { deadline: new Date(Date.now() + 370 * 86400000).toISOString() }
     ]
     for (const fields of invalid) {
-      // Act
-      const res = await requester.post('/api/groups/g1/predictions').send({ ...validPrediction(), ...fields })
-      // Assert
+      const res = await f.request('post', `/api/groups/${f.group.id}/predictions`)
+        .send({ ...validPrediction(), ...fields })
       expect(res).to.have.status(400)
-      expect(db.predictions).to.have.length(6)
     }
+    expect(await f.snapshot()).to.equal(saved)
   })
 
-  it('rejects a nonmember creating a prediction', async () => {
-    // Arrange
-    const form = { ...validPrediction(), userId: 'u5' }
-    // Act
-    const res = await requester.post('/api/groups/g1/predictions').send(form)
-    // Assert
-    expect(res).to.have.status(403)
-    expect(db.predictions).to.have.length(6)
+  it('uses the token instead of a supplied creator ID', async () => {
+    const res = await f.request('post', `/api/groups/${f.group.id}/predictions`)
+      .send({ ...validPrediction(), userId: f.users[1].id, creatorId: f.users[1].id })
+    expect(res).to.have.status(201)
+    expect(res.body.creatorId).to.equal(f.users[0].id)
+  })
+
+  it('rejects a nonmember and a missing token', async () => {
+    const path = `/api/groups/${f.group.id}/predictions`
+    const outside = await f.request('post', path, f.users[4]).send(validPrediction())
+    const anonymous = await request.execute(app).post(path).send(validPrediction())
+    expect(outside).to.have.status(403)
+    expect(anonymous).to.have.status(401)
+    expect(await Prediction.countDocuments({ groupId: f.group.id })).to.equal(3)
   })
 })
