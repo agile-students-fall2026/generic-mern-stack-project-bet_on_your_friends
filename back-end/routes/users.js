@@ -2,11 +2,13 @@
 const express = require('express')
 const bcrypt = require('bcryptjs')
 const { body, matchedData } = require('express-validator')
-const { db, isUploadedImage } = require('../data')
+const { isUploadedImage } = require('../data')
 const Group = require('../models/Group.js')
 const User = require('../models/User.js')
 const requireAuth = require('../middleware/requireAuth.js')
 const validate = require('../middleware/validate.js')
+const mongoose = require('mongoose')
+const Prediction = require('../models/Prediction.js')
 
 const router = express.Router()
 
@@ -171,48 +173,57 @@ router.get('/:userId/groups', requireAuth, async (req, res) => {
 })
 
 // my bets -> GET /api/users/:userId/bets
-router.get('/:userId/bets', (req, res) => {
-  const user = db.users.find((account) => account.id === req.params.userId)
+// my bets -> GET /api/users/:userId/bets
+router.get('/:userId/bets', requireAuth, async (req, res) => {
+  const userId = req.user.id
 
-  if (!user) {
-    return res.status(404).json({ error: 'This account does not exist.' })
+  if (req.params.userId !== userId) {
+    return res.status(403).json({ error: 'You can only view your own bets.' })
   }
 
-  const rows = []
+  try {
+    // Look up bets across all predictions, including groups the user left.
+    const predictions = await Prediction.find({ 'bets.userId': userId })
+      .select('id groupId question result refunded bets')
+      .lean()
 
-  // Look through all predictions so bets still show up after someone leaves a group.
-  for (const prediction of db.predictions) {
-    const bet = prediction.bets.find((item) => item.userId === user.id)
+    // Load the groups in one query. A group may have been deleted.
+    const groupIds = [...new Set(predictions.map((prediction) => prediction.groupId))]
+      .filter((groupId) => mongoose.isObjectIdOrHexString(groupId))
+    const groups = await Group.find({ _id: { $in: groupIds } }).select('name memberIds')
+    const groupsById = new Map(groups.map((group) => [group.id, group]))
 
-    if (!bet) continue
+    const rows = predictions.map((prediction) => {
+      const group = groupsById.get(prediction.groupId.toLowerCase())
+      const bet = prediction.bets.find((item) => item.userId === userId)
 
-    const group = db.groups.find((item) => item.id === prediction.groupId)
-
-    // Keep the details My Bets needs to show the bet and its result.
-    rows.push({
-      groupId: prediction.groupId,
-      group: group ? { name: group.name } : null,
-      // The page uses this to decide whether to show "View prediction."
-      canOpen: Boolean(group?.memberIds.includes(user.id)),
-      prediction: {
-        id: prediction.id,
-        question: prediction.question,
-        result: prediction.result,
-        refunded: prediction.refunded
-      },
-      bet
+      return {
+        groupId: prediction.groupId,
+        group: group ? { name: group.name } : null,
+        canOpen: Boolean(group?.isMember(req.user._id)),
+        prediction: {
+          id: prediction.id,
+          question: prediction.question,
+          result: prediction.result,
+          refunded: prediction.refunded
+        },
+        bet
+      }
     })
+
+    // Sort by when this user placed each bet, newest first.
+    rows.sort((first, second) => {
+      const firstDate = new Date(first.bet.placedAt || 0).getTime()
+      const secondDate = new Date(second.bet.placedAt || 0).getTime()
+
+      return secondDate - firstDate
+    })
+
+    res.json(rows)
+  } catch (err) {
+    console.error('Unable to load bets:', err.name, err.message)
+    return res.status(500).json({ error: 'Unable to load bets. Please try again.' })
   }
-
-  // Show the newest bets first and put bets without a date at the bottom.
-  rows.sort((first, second) => {
-    const firstDate = new Date(first.bet.placedAt || 0).getTime()
-    const secondDate = new Date(second.bet.placedAt || 0).getTime()
-
-    return secondDate - firstDate
-  })
-
-  res.json(rows)
 })
 
 module.exports = router
