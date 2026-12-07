@@ -7,6 +7,8 @@ import { randomUUID } from 'crypto'
 import fs from 'fs'
 import app from '../app.js'
 import User from '../models/User.js'
+import Group from '../models/Group.js'
+import Prediction from '../models/Prediction.js'
 
 use(chaiHttp)
 
@@ -460,5 +462,118 @@ describe('User account routes', function () {
         expect((await User.findById(maya._id)).displayName).to.equal(undefined)
       })
     }
+  })
+    describe('GET /api/users/:userId/bets', () => {
+    let rivals, study
+
+    const predictionFields = {
+      question: 'Will the team finish on Friday?',
+      outcomes: ['Yes', 'No'],
+      deadline: new Date('2026-11-22T12:00:00.000Z'),
+      stake: 25
+    }
+
+    beforeEach(async () => {
+      // Save two groups for the bet history tests.
+      const groupFields = {
+        whoCanInvite: 'all',
+        adminIds: [jordan._id],
+        memberIds: [maya._id, jordan._id],
+        memberLimit: 5,
+        photoSeed: 'my-bets-test'
+      }
+
+      const groups = await Group.create([
+        { ...groupFields, name: 'Roommate Rivals', inviteCode: randomUUID().slice(0, 6).toUpperCase() },
+        { ...groupFields, name: 'Study Squad', inviteCode: randomUUID().slice(0, 6).toUpperCase() }
+      ])
+      rivals = groups[0]
+      study = groups[1]
+    })
+
+    afterEach(async () => {
+      // Remove the groups and predictions created for these tests.
+      if (jordan && mongoose.connection.readyState === 1) {
+        await Prediction.deleteMany({ creatorId: jordan.id })
+        await Group.deleteMany({ adminIds: jordan._id })
+      }
+    })
+
+    it('returns bets for the signed-in user, newest first', async () => {
+      // arrange -> Maya bet in two groups and Jordan also bet on the first prediction
+      const [first, second] = await Prediction.create([
+        {
+          ...predictionFields,
+          creatorId: jordan.id,
+          groupId: rivals.id,
+          bets: [
+            { userId: maya.id, outcome: 'Yes', amount: 25, placedAt: '2026-11-20T12:00:00.000Z' },
+            { userId: jordan.id, outcome: 'No', amount: 25, placedAt: '2026-11-21T13:00:00.000Z' }
+          ]
+        },
+        {
+          ...predictionFields,
+          creatorId: jordan.id,
+          groupId: study.id,
+          bets: [
+            { userId: maya.id, outcome: 'No', amount: 25, placedAt: '2026-11-21T12:00:00.000Z' }
+          ]
+        }
+      ])
+
+      // act -> load Maya's bet history
+      const res = await requestAs(maya, 'get', `/api/users/${maya.id}/bets`)
+
+      // assert -> Maya's bets come back newest first, with their group details
+      expect(res).to.have.status(200)
+      expect(res.body.map((row) => row.prediction.id)).to.deep.equal([second.id, first.id])
+      expect(res.body.map((row) => row.bet.userId)).to.deep.equal([maya.id, maya.id])
+      expect(res.body[0].group.name).to.equal('Study Squad')
+      expect(res.body[0].canOpen).to.equal(true)
+    })
+
+    it('keeps a resolved bet visible after the user leaves the group', async () => {
+      // arrange -> Maya wins a bet and leaves the group
+      await Prediction.create({
+        ...predictionFields,
+        creatorId: jordan.id,
+        groupId: rivals.id,
+        result: 'Yes',
+        bets: [{ userId: maya.id, outcome: 'Yes', amount: 25, payout: 50 }]
+      })
+      await Group.updateOne({ _id: rivals._id }, { $pull: { memberIds: maya._id } })
+
+      // act -> load Maya's bet history after leaving
+      const res = await requestAs(maya, 'get', `/api/users/${maya.id}/bets`)
+
+      // assert -> the result and payout still show and the prediction link is hidden
+      expect(res).to.have.status(200)
+      expect(res.body).to.have.lengthOf(1)
+      expect(res.body[0].prediction.result).to.equal('Yes')
+      expect(res.body[0].bet.payout).to.equal(50)
+      expect(res.body[0].canOpen).to.equal(false)
+    })
+
+    it('returns an empty list when the user has no bets', async () => {
+      // arrange -> Maya has no saved bets
+
+      // act -> load Maya's bet history
+      const res = await requestAs(maya, 'get', `/api/users/${maya.id}/bets`)
+
+      // assert -> the request succeeds and returns an empty list
+      expect(res).to.have.status(200)
+      expect(res.body).to.deep.equal([])
+    })
+
+    it("returns a 403 when requesting another user's bets", async () => {
+      // arrange -> Maya is signed in and Jordan has a separate account
+
+      // act -> request Jordan's bet history using Maya's token
+      const res = await requestAs(maya, 'get', `/api/users/${jordan.id}/bets`)
+
+      // assert -> Maya is only allowed to view her own bets
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('You can only view your own bets.')
+    })
   })
 })
