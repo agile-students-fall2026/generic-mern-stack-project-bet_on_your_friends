@@ -33,7 +33,7 @@ function PredictionComments({ data, prediction, onUpdate }) {
 
     try {
       // clear the draft only after saving succeeds
-      await addComment(data, prediction.id, draft)
+      await addComment(prediction.id, draft)
       await onUpdate()
       setDraft('')
       setEditing(false)

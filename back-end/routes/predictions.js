@@ -2,6 +2,10 @@
 const express = require('express')
 const { randomUUID } = require('crypto')
 const { db, toPublicUser } = require('../data')
+const mongoose = require('mongoose')
+const Group = require('../models/Group.js')
+const Prediction = require('../models/Prediction.js')
+const requireAuth = require('../middleware/requireAuth.js')
 
 const router = express.Router()
 
@@ -103,35 +107,60 @@ router.get('/predictions/:predictionId', (req, res) => {
 })
 
 // post a comment on a prediction
-router.post('/predictions/:predictionId/comments', (req, res) => {
-  const data = getMemberData(req, res)
-  if (!data) return
+router.post('/predictions/:predictionId/comments', requireAuth, async (req, res) => {
+  try {
+    const prediction = await Prediction.findOne({ id: req.params.predictionId }).select('groupId')
+    if (!prediction) {
+      return res.status(404).json({ error: 'Prediction not found.' })
+    }
 
-  const { text } = req.body ?? {}
+    const group = mongoose.isObjectIdOrHexString(prediction.groupId)
+      ? await Group.findById(prediction.groupId)
+      : null
+    if (!group) {
+      return res.status(404).json({ error: 'Group not found.' })
+    }
 
-  // A comment cannot be empty or contain only spaces.
-  if (typeof text !== 'string' || !text.trim()) {
-    return res.status(400).json({
-      error: 'Write at least one character before sending.'
-    })
+    if (!group.isMember(req.user._id)) {
+      return res.status(403).json({ error: 'You must belong to this group.' })
+    }
+
+    const { text } = req.body ?? {}
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({
+        error: 'Write at least one character before sending.'
+      })
+    }
+
+    if (text.length > 500) {
+      return res.status(400).json({
+        error: 'Keep your comment within 500 characters.'
+      })
+    }
+
+    // Use the signed-in user as the author and append the comment in MongoDB.
+    const comment = {
+      id: randomUUID(),
+      userId: req.user.id,
+      text: text.trim(),
+      createdAt: new Date().toISOString()
+    }
+
+    const result = await Prediction.updateOne(
+      { _id: prediction._id },
+      { $push: { comments: comment } },
+      { runValidators: true }
+    )
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({ error: 'Prediction not found.' })
+    }
+
+    res.status(201).json(comment)
+  } catch (err) {
+    console.error('Unable to post comment:', err.name, err.message)
+    return res.status(500).json({ error: 'Unable to post comment. Please try again.' })
   }
-
-  // Match the 500-character limit already used by the comment form.
-  if (text.length > 500) {
-    return res.status(400).json({
-      error: 'Keep your comment within 500 characters.'
-    })
-  }
-
-  const comment = {
-    id: randomUUID(),
-    userId: data.user.id,
-    text: text.trim(),
-    createdAt: new Date().toISOString()
-  }
-  
-  data.prediction.comments.push(comment)
-  res.status(201).json(comment)
 })
 
 // create a prediction
