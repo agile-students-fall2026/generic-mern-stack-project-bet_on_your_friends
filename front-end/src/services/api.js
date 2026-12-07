@@ -1,5 +1,5 @@
 // sends requests to Express back-end
-// vite forwards every /api and /uploads request to localhost:3000
+// vite forwards every /api request, including uploaded images, to localhost:3000
 
 // where JWT from logging in or creating an account is saved
 const tokenKey = 'betOnYourFriendsToken'

@@ -2,9 +2,9 @@
 const express = require('express')
 const bcrypt = require('bcryptjs')
 const { body, matchedData } = require('express-validator')
-const { isUploadedImage } = require('../data')
 const Group = require('../models/Group.js')
 const User = require('../models/User.js')
+const Image = require('../models/Image.js')
 const requireAuth = require('../middleware/requireAuth.js')
 const validate = require('../middleware/validate.js')
 const mongoose = require('mongoose')
@@ -41,7 +41,7 @@ const profileValidation = [
   // profile picture must be an image uploaded to /api/uploads
   body('photoUrl')
     .optional()
-    .custom(isUploadedImage).withMessage('Please choose an image file.')
+    .custom((photoUrl) => Image.isUploadedImage(photoUrl)).withMessage('Please choose an image file.')
 ]
 
 // change password fields checked with express-validator before anything reaches MongoDB
