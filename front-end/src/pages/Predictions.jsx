@@ -47,7 +47,7 @@ function Predictions() {
   async function loadData() {
     const result = await getPredictionData(groupId, account.id)
     setData({ ...result })
-    logIn({ ...result.users.find((person) => person.id === account.id) })
+    logIn({ ...account, ...result.users.find((person) => person.id === account.id) })
   }
 
   // Check for deadlines that pass while the group page is open.
@@ -64,7 +64,7 @@ function Predictions() {
         if (!buffer) {
           setData(result)
           const savedUser = result.users.find((person) => person.id === account.id)
-          if (savedUser.coinBalance !== account.coinBalance) logIn(savedUser)
+          if (savedUser.coinBalance !== account.coinBalance) logIn({ ...account, ...savedUser })
         }
       })
       .catch((problem) => { if (!buffer) setError(problem.message) })
