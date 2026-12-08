@@ -1,16 +1,18 @@
-// prediction routes using shared mock data
 const express = require('express')
 const { randomUUID } = require('crypto')
+const { body } = require('express-validator')
 const { db, toPublicUser } = require('../data')
 const mongoose = require('mongoose')
 const Group = require('../models/Group.js')
+const User = require('../models/User.js')
 const Prediction = require('../models/Prediction.js')
 const requireAuth = require('../middleware/requireAuth.js')
+const validate = require('../middleware/validate.js')
 
 const router = express.Router()
 
 // find the account and check group membership
-function getMemberData(req, res) {
+function getMockMemberData(req, res) {
   const prediction = db.predictions.find((item) => item.id === req.params.predictionId)
   if (req.params.predictionId && !prediction) {
     res.status(404).json({ error: 'Prediction not found.' })
@@ -35,6 +37,39 @@ function getMemberData(req, res) {
     res.status(403).json({ error: 'You must belong to this group.' })
     return null
   }
+
+  return { group, user, prediction }
+}
+
+function requestError(message, status = 400) {
+  const error = new Error(message)
+  error.status = status
+  return error
+}
+
+function sendError(res, action, error) {
+  if (error.status) return res.status(error.status).json({ error: error.message })
+  console.error(`Unable to ${action}:`, error.name, error.message)
+  return res.status(500).json({ error: `Unable to ${action}. Please try again.` })
+}
+
+async function getMemberData(req, session = null) {
+  const prediction = req.params.predictionId
+    ? await Prediction.findOne({ id: req.params.predictionId }).session(session)
+    : null
+  if (req.params.predictionId && !prediction) {
+    throw requestError('Prediction not found.', 404)
+  }
+
+  const groupId = prediction ? prediction.groupId : req.params.groupId
+  const group = mongoose.isObjectIdOrHexString(groupId)
+    ? await Group.findById(groupId).session(session)
+    : null
+  if (!group) throw requestError('Group not found.', 404)
+
+  const user = session ? await User.findById(req.user._id).session(session) : req.user
+  if (!user) throw requestError('This account does not exist.', 404)
+  if (!group.isMember(user._id)) throw requestError('You must belong to this group.', 403)
 
   return { group, user, prediction }
 }
@@ -74,8 +109,24 @@ function editError(prediction, user) {
   return ''
 }
 
+const predictionValidation = body().custom((values) => {
+  const error = predictionError(values)
+  if (error) throw new Error(error)
+  return true
+})
+
+async function updateCount(group, session) {
+  group.openPredictions = await Prediction.countDocuments({
+    groupId: group.id, result: null, deadline: { $gt: new Date() }
+  }).session(session)
+  const result = await Group.updateOne(
+    { _id: group._id }, { $set: { openPredictions: group.openPredictions } }, { session }
+  )
+  if (!result.matchedCount) throw requestError('Group not found.', 404)
+}
+
 // count unresolved predictions whose deadlines have not passed
-function updateCount(group) {
+function updateMockCount(group) {
   group.openPredictions = db.predictions.filter((prediction) =>
     prediction.groupId === group.id && !prediction.result && new Date(prediction.deadline) > new Date()
   ).length
@@ -88,20 +139,20 @@ function publicPrediction(prediction) {
 
 // list predictions for a group
 router.get('/groups/:groupId/predictions', (req, res) => {
-  const data = getMemberData(req, res)
+  const data = getMockMemberData(req, res)
   if (!data) return
   const { group, user } = data
   const predictions = db.predictions.filter((prediction) => prediction.groupId === group.id)
   const users = db.users.filter((person) => group.memberIds.includes(person.id) ||
     predictions.some((prediction) => prediction.creatorId === person.id ||
       prediction.bets.some((bet) => bet.userId === person.id)))
-  updateCount(group)
+  updateMockCount(group)
   res.json({ group, currentUserId: user.id, users: users.map(toPublicUser), predictions: predictions.map(publicPrediction) })
 })
 
 // get one prediction
 router.get('/predictions/:predictionId', (req, res) => {
-  const data = getMemberData(req, res)
+  const data = getMockMemberData(req, res)
   if (!data) return
   res.json(publicPrediction(data.prediction))
 })
@@ -163,61 +214,65 @@ router.post('/predictions/:predictionId/comments', requireAuth, async (req, res)
   }
 })
 
-// create a prediction
-router.post('/groups/:groupId/predictions', (req, res) => {
-  const data = getMemberData(req, res)
-  if (!data) return
-  const error = predictionError(req.body)
-  if (error) return res.status(400).json({ error })
-  const { question, outcomes, deadline, stake } = req.body
-  const prediction = {
-    id: randomUUID(),
-    groupId: data.group.id,
-    creatorId: data.user.id,
-    question: question.trim(),
-    outcomes: outcomes.map((outcome) => outcome.trim()),
-    deadline: new Date(deadline).toISOString(),
-    stake,
-    bets: [],
-    comments: [],
-    result: null
+router.post('/groups/:groupId/predictions', requireAuth, predictionValidation, validate, async (req, res) => {
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const { group, user } = await getMemberData(req, session)
+      const { question, outcomes, deadline, stake } = req.body
+      const prediction = new Prediction({
+        groupId: group.id, creatorId: user.id,
+        question: question.trim(), outcomes: outcomes.map((outcome) => outcome.trim()),
+        deadline, stake
+      })
+      await prediction.save({ session })
+      await updateCount(group, session)
+      return prediction.toPublicPrediction()
+    })
+    res.status(201).json(result)
+  } catch (error) {
+    return sendError(res, 'create prediction', error)
   }
-  db.predictions.push(prediction)
-  updateCount(data.group)
-  res.status(201).json(publicPrediction(prediction))
 })
 
-// edit a prediction
-router.post('/predictions/:predictionId', (req, res) => {
-  const data = getMemberData(req, res)
-  if (!data) return
-  const error = editError(data.prediction, data.user)
-  if (error) return res.status(403).json({ error })
-  const formError = predictionError(req.body)
-  if (formError) return res.status(400).json({ error: formError })
-  const { question, outcomes, deadline, stake } = req.body
-  data.prediction.question = question.trim()
-  data.prediction.outcomes = outcomes.map((outcome) => outcome.trim())
-  data.prediction.deadline = new Date(deadline).toISOString()
-  data.prediction.stake = stake
-  updateCount(data.group)
-  res.json(publicPrediction(data.prediction))
+router.post('/predictions/:predictionId', requireAuth, predictionValidation, validate, async (req, res) => {
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const { group, user, prediction } = await getMemberData(req, session)
+      const error = editError(prediction, user)
+      if (error) throw requestError(error, 403)
+      const { question, outcomes, deadline, stake } = req.body
+      prediction.question = question.trim()
+      prediction.outcomes = outcomes.map((outcome) => outcome.trim())
+      prediction.deadline = deadline
+      prediction.stake = stake
+      await prediction.save({ session })
+      await updateCount(group, session)
+      return prediction.toPublicPrediction()
+    })
+    res.json(result)
+  } catch (error) {
+    return sendError(res, 'edit prediction', error)
+  }
 })
 
-// delete a prediction
-router.delete('/predictions/:predictionId', (req, res) => {
-  const data = getMemberData(req, res)
-  if (!data) return
-  const error = editError(data.prediction, data.user)
-  if (error) return res.status(403).json({ error })
-  db.predictions = db.predictions.filter((prediction) => prediction.id !== data.prediction.id)
-  updateCount(data.group)
-  res.json({ message: 'Prediction deleted.' })
+router.delete('/predictions/:predictionId', requireAuth, async (req, res) => {
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const { group, user, prediction } = await getMemberData(req, session)
+      const error = editError(prediction, user)
+      if (error) throw requestError(error, 403)
+      await Prediction.deleteOne({ _id: prediction._id }, { session })
+      await updateCount(group, session)
+    })
+    res.json({ message: 'Prediction deleted.' })
+  } catch (error) {
+    return sendError(res, 'delete prediction', error)
+  }
 })
 
 // resolve a prediction and update balances
 router.post('/predictions/:predictionId/resolve', (req, res) => {
-  const data = getMemberData(req, res)
+  const data = getMockMemberData(req, res)
   if (!data) return
   const { prediction, user } = data
   const { outcome } = req.body ?? {}
@@ -256,13 +311,13 @@ router.post('/predictions/:predictionId/resolve', (req, res) => {
     if (bet.payout === undefined) bet.payout = 0
   }
   prediction.result = outcome
-  updateCount(data.group)
+  updateMockCount(data.group)
   res.json({ prediction: publicPrediction(prediction), user: toPublicUser(user) })
 })
 
 // place a bet
 router.post('/predictions/:predictionId/bets', (req, res) => {
-  const data = getMemberData(req, res)
+  const data = getMockMemberData(req, res)
   if (!data) return
   const { prediction, user } = data
   const { outcome, amount } = req.body ?? {}
