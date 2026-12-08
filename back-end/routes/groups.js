@@ -6,6 +6,7 @@ const { body, matchedData } = require('express-validator')
 const { db } = require('../data')
 const Group = require('../models/Group.js')
 const User = require('../models/User.js')
+const Prediction = require('../models/Prediction.js')
 const Image = require('../models/Image.js')
 const requireAuth = require('../middleware/requireAuth.js')
 const validate = require('../middleware/validate.js')
@@ -84,12 +85,12 @@ const photoValidation = [
 ]
 
 // find a group by its id or null if there isn't one
-async function findGroup(groupId) {
+async function findGroup(groupId, session = null) {
   if (!mongoose.isObjectIdOrHexString(groupId)) {
     return null
   }
 
-  return Group.findById(groupId)
+  return Group.findById(groupId).session(session)
 }
 
 // randomly generated 6-character available invite code
@@ -296,35 +297,47 @@ router.post('/:groupId/join', requireAuth, async (req, res) => {
 // logged-in user from the token leaves the group
 router.post('/:groupId/leave', requireAuth, async (req, res) => {
   try {
-    const group = await findGroup(req.params.groupId)
+    const result = await mongoose.connection.transaction(async (session) => {
+      const group = await findGroup(req.params.groupId, session)
+      if (!group) return { status: 404, error: groupNotFound }
+      if (!group.isMember(req.user._id)) return { status: 400, error: notMember }
 
-    if (!group) {
-      return res.status(404).json({ error: groupNotFound })
-    }
+      const unresolved = await Prediction.exists({
+        groupId: group.id, creatorId: req.user.id, result: null
+      }).session(session)
+      if (unresolved) {
+        return { status: 400, error: 'Resolve your predictions before leaving this group.' }
+      }
 
-    // remove user from group's members and admins, only if they're a member
-    const updatedGroup = await Group.findOneAndUpdate(
-      { _id: group._id, memberIds: req.user._id },
-      { $pull: { memberIds: req.user._id, adminIds: req.user._id } },
-      { returnDocument: 'after' }
-    )
-
-    // only members can leave a group
-    if (!updatedGroup) {
-      return res.status(400).json({ error: notMember })
-    }
-
-    if (updatedGroup.memberIds.length === 0) {
-      // no one left, so delete
-      await Group.deleteOne({ _id: group._id, memberIds: { $size: 0 } })
-    } else if (updatedGroup.adminIds.length === 0) {
-      // make next member admin if last admin leaves
-      const nextAdminId = updatedGroup.memberIds[0]
-
-      await Group.updateOne(
-        { _id: group._id, adminIds: { $size: 0 }, memberIds: nextAdminId },
-        { $push: { adminIds: nextAdminId } }
+      // remove user from group's members and admins, only if they're a member
+      const updatedGroup = await Group.findOneAndUpdate(
+        { _id: group._id, memberIds: req.user._id },
+        { $pull: { memberIds: req.user._id, adminIds: req.user._id } },
+        { returnDocument: 'after', session }
       )
+
+      // only members can leave a group
+      if (!updatedGroup) return { status: 400, error: notMember }
+
+      if (updatedGroup.memberIds.length === 0) {
+        // no one left, so delete
+        await Group.deleteOne({ _id: group._id, memberIds: { $size: 0 } }, { session })
+      } else if (updatedGroup.adminIds.length === 0) {
+        // make next member admin if last admin leaves
+        const nextAdminId = updatedGroup.memberIds[0]
+
+        await Group.updateOne(
+          { _id: group._id, adminIds: { $size: 0 }, memberIds: nextAdminId },
+          { $push: { adminIds: nextAdminId } },
+          { session }
+        )
+      }
+
+      return {}
+    })
+
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error })
     }
 
     res.json({ message: 'You left the group.' })
