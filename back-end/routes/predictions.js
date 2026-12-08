@@ -137,24 +137,44 @@ function publicPrediction(prediction) {
   return { ...prediction, bettingClosed: new Date(prediction.deadline) <= new Date() }
 }
 
-// list predictions for a group
-router.get('/groups/:groupId/predictions', (req, res) => {
-  const data = getMockMemberData(req, res)
-  if (!data) return
-  const { group, user } = data
-  const predictions = db.predictions.filter((prediction) => prediction.groupId === group.id)
-  const users = db.users.filter((person) => group.memberIds.includes(person.id) ||
-    predictions.some((prediction) => prediction.creatorId === person.id ||
-      prediction.bets.some((bet) => bet.userId === person.id)))
-  updateMockCount(group)
-  res.json({ group, currentUserId: user.id, users: users.map(toPublicUser), predictions: predictions.map(publicPrediction) })
+router.get('/groups/:groupId/predictions', requireAuth, async (req, res) => {
+  try {
+    const data = await mongoose.connection.transaction(async (session) => {
+      const { group, user } = await getMemberData(req, session)
+      const predictions = await Prediction.find({ groupId: group.id }).session(session)
+      const userIds = [...group.memberIds]
+      for (const prediction of predictions) {
+        userIds.push(prediction.creatorId, ...prediction.bets.map((bet) => bet.userId))
+      }
+      const users = await User.find({
+        _id: { $in: userIds.filter((id) => mongoose.isObjectIdOrHexString(id)) }
+      }).select('name displayName photoUrl coinBalance').session(session)
+      await updateCount(group, session)
+      return {
+        group: group.toPublicGroup(), currentUserId: user.id,
+        users: users.map((person) => ({
+          id: person.id,
+          name: person.name,
+          displayName: person.displayName,
+          photoUrl: person.photoUrl,
+          coinBalance: person.coinBalance
+        })),
+        predictions: predictions.map((prediction) => prediction.toPublicPrediction())
+      }
+    })
+    res.json(data)
+  } catch (error) {
+    return sendError(res, 'load predictions', error)
+  }
 })
 
-// get one prediction
-router.get('/predictions/:predictionId', (req, res) => {
-  const data = getMockMemberData(req, res)
-  if (!data) return
-  res.json(publicPrediction(data.prediction))
+router.get('/predictions/:predictionId', requireAuth, async (req, res) => {
+  try {
+    const { prediction } = await getMemberData(req)
+    res.json(prediction.toPublicPrediction())
+  } catch (error) {
+    return sendError(res, 'load prediction', error)
+  }
 })
 
 // post a comment on a prediction

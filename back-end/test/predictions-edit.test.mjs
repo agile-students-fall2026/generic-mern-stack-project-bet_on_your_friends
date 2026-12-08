@@ -11,10 +11,10 @@ describe('Editing and deleting predictions', function () {
     const path = `/api/predictions/${f.predictions[1].id}`
     const form = { ...validPrediction(), question: 'Updated question?', outcomes: ['Friday', 'Saturday'], stake: 50 }
     const edited = await f.request('post', path).send(form)
-    const saved = (await Prediction.findById(f.predictions[1]._id)).toPublicPrediction()
+    const saved = await f.request('get', path)
     expect(edited).to.have.status(200)
-    expect(saved).to.include({ question: form.question, stake: 50, deadline: form.deadline })
-    expect(saved.outcomes).to.deep.equal(form.outcomes)
+    expect(saved.body).to.include({ question: form.question, stake: 50, deadline: form.deadline })
+    expect(saved.body.outcomes).to.deep.equal(form.outcomes)
     expect((await Prediction.findById(f.predictions[1]._id)).question).to.equal(form.question)
     const deleted = await f.request('delete', path)
     expect(deleted).to.have.status(200)
