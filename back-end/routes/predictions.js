@@ -148,11 +148,17 @@ router.get('/groups/:groupId/predictions', requireAuth, async (req, res) => {
       }
       const users = await User.find({
         _id: { $in: userIds.filter((id) => mongoose.isObjectIdOrHexString(id)) }
-      }).session(session)
+      }).select('name displayName photoUrl coinBalance').session(session)
       await updateCount(group, session)
       return {
         group: group.toPublicGroup(), currentUserId: user.id,
-        users: users.map((person) => person.toPublicUser()),
+        users: users.map((person) => ({
+          id: person.id,
+          name: person.name,
+          displayName: person.displayName,
+          photoUrl: person.photoUrl,
+          coinBalance: person.coinBalance
+        })),
         predictions: predictions.map((prediction) => prediction.toPublicPrediction())
       }
     })

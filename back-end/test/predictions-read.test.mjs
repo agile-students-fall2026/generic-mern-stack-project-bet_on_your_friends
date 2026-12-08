@@ -9,12 +9,12 @@ describe('Reading predictions', function () {
   this.timeout(60000)
   const f = setupPredictions()
 
-  it('returns only the group predictions and hides database fields and passwords', async () => {
+  it('returns only the group predictions and hides database fields, passwords and emails', async () => {
     const res = await f.request('get', `/api/groups/${f.group.id}/predictions?userId=${f.users[4].id}`)
     expect(res).to.have.status(200)
     expect(res.body.currentUserId).to.equal(f.users[0].id)
     expect(res.body.predictions.map((item) => item.groupId)).to.deep.equal(Array(3).fill(f.group.id))
-    expect(res.body.users.every((user) => !('password' in user) && !('_id' in user))).to.equal(true)
+    expect(res.body.users.every((user) => !('password' in user) && !('_id' in user) && !('email' in user))).to.equal(true)
     expect(res.body.predictions.every((prediction) => !('_id' in prediction) && !('__v' in prediction))).to.equal(true)
   })
 
