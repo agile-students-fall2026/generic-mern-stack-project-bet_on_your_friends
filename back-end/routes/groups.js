@@ -334,31 +334,33 @@ router.post('/:groupId/leave', requireAuth, async (req, res) => {
 })
 
 // leaderboard -> GET /api/groups/:groupId/leaderboard
-// Group members ordered by available coin balance. Highest shown first.
-router.get('/:groupId/leaderboard', (req, res) => {
-  const group = db.groups.find((item) => item.id === req.params.groupId)
+router.get('/:groupId/leaderboard', requireAuth, async (req, res) => {
+  try {
+    const group = await findGroup(req.params.groupId)
 
-  if (!group) {
-    return res.status(404).json({ error: 'This group could not be found.' })
+    if (!group) {
+      return res.status(404).json({ error: groupNotFound })
+    }
+
+    if (!group.isMember(req.user._id)) {
+      return res.status(403).json({ error: notMember })
+    }
+
+    // Load the group's saved members, from highest to lowest balance.
+    const members = await User.find({ _id: { $in: group.memberIds } })
+      .select('name displayName photoUrl coinBalance')
+      .sort({ coinBalance: -1, _id: 1 })
+
+    res.json(members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      displayName: member.displayName,
+      photoUrl: member.photoUrl,
+      coinBalance: member.coinBalance
+    })))
+  } catch (err) {
+    return serverError(res, 'load leaderboard', err)
   }
-
-  // Find the users whose IDs are in this group's member list.
-  const members = db.users.filter((user) => group.memberIds.includes(user.id))
-
-  // Put higher coin balances first. filter already made a new array.
-  const rankedMembers = members.sort((first, second) => {
-    return second.coinBalance - first.coinBalance
-  })
-
-  // Send only the account details needed on the leaderboard.
-  res.json(rankedMembers.map((member) => ({
-    id: member.id,
-    name: member.name,
-    displayName: member.displayName,
-    photoUrl: member.photoUrl,
-    coinBalance: member.coinBalance
-  })))
 })
-
 
 module.exports = router
