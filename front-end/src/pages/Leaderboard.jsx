@@ -7,6 +7,7 @@ import { apiRequest, showFallbackPhoto } from '../services/api'
 function Leaderboard() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
+  const [groups, setGroups] = useState([])
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const selected = params.get('group') || ''
@@ -24,21 +25,23 @@ function Leaderboard() {
     let active = true
     async function load() {
       setError('')
+      setData(null)
 
-      const groups = await apiRequest(`/api/users/${user.id}/groups`)
-      let group = groups.find((item) => item.id === selected)
-      if (!group) {
-        group = groups[0]
-      }
+      const userGroups = await apiRequest(`/api/users/${user.id}/groups`)
+      if (!active) return
+
+      // Keep the group picker available while rankings are loading.
+      setGroups(userGroups)
+      const group = userGroups.find((item) => item.id === selected) || userGroups[0]
+
       let members = []
       if (group) {
-        // the backend sends members sorted by coin balance
         members = await apiRequest(`/api/groups/${group.id}/leaderboard`)
-      } 
+      }
 
-      if (active) setData({ groups, group, members, selected })
-    
+      if (active) setData({ group, members, selected })
     }
+
     load().catch((reason) => {
       if (active) setError(reason.message)
     })
@@ -51,6 +54,7 @@ function Leaderboard() {
   }
 
   const ready = data && data.selected === selected
+  const selectedGroup = groups.find((group) => group.id === selected) || groups[0]
   let visibleMembers = []
 
   // Show the top three, plus your row if you're outside the top three.
@@ -73,29 +77,32 @@ function Leaderboard() {
   }
 
   return (
-    <AppLayout title="Leaderboard">
+        <AppLayout title="Leaderboard">
+      {selectedGroup && (
+        <label className="block font-semibold">
+          Group
+          <select
+            value={selectedGroup.id}
+            onChange={handleGroupChange}
+            className="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3"
+          >
+            {groups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {error && (
         <p role="alert" className="text-red-700">
           {error}
         </p>
       )}
       {!ready && !error && <p role="status">Loading rankings...</p>}
-      {ready && data.groups.length > 0 && (
+      {ready && data.group && (
         <>
-          <label className="block font-semibold">
-            Group
-            <select
-              value={data.group.id}
-              onChange={handleGroupChange}
-              className="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3"
-            >
-              {data.groups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <p className="mt-4 text-sm text-gray-500">
             {data.members.length} members · {today}
             </p>
@@ -151,7 +158,7 @@ function Leaderboard() {
           </Link>
         </>
       )}
-      {ready && data.groups.length === 0 && (
+      {ready && !data.group && (
         <p>
           You have no groups yet.{' '}
           <Link to="/groups" className="text-nyu-violet underline">
