@@ -69,7 +69,7 @@ function Predictions() {
       })
       .catch((problem) => { if (!buffer) setError(problem.message) })
     return () => { buffer = true }
-  }, [groupId, account.id, account.coinBalance, selectedId, logIn])
+  }, [groupId, account, selectedId, logIn])
 
   function openPrediction(id) {
     setShowBettors(false)
