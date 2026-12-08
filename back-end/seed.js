@@ -47,9 +47,7 @@ async function seed() {
         ...group,
         adminIds: adminIds.map((userId) => userIds[userId]),
         memberIds: memberIds.map((userId) => userIds[userId]),
-        photoUrl: null,
-        // predictions aren't saved in MongoDB yet, so no group has open predictions
-        openPredictions: 0
+        photoUrl: null
       },
       { upsert: true, runValidators: true }
     )
