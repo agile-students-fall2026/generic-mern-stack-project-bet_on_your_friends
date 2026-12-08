@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import Prediction from '../models/Prediction.js'
 import User from '../models/User.js'
 import Group from '../models/Group.js'
-import { setupPredictions } from './helpers/predictions.mjs'
+import { setupPredictions, validPrediction } from './helpers/predictions.mjs'
 
 describe('Resolving predictions', function () {
   this.timeout(60000)
@@ -121,5 +121,52 @@ describe('Resolving predictions', function () {
     expect(res).to.have.status(200)
     expect(res.body[0]).to.include({ canOpen: false })
     expect(res.body[0].bet.payout).to.equal(25)
+  })
+
+  it('requires creators to resolve before leaving and still pays a bettor who leaves', async () => {
+    await addBet(3)
+    const path = `/api/groups/${f.group.id}/leave`
+    const saved = await f.snapshot()
+    for (const creator of [0, 1]) {
+      const blocked = await f.request('post', path, f.users[creator])
+      expect(blocked).to.have.status(400)
+      expect(blocked.body.error).to.equal('Resolve your predictions before leaving this group.')
+    }
+    expect(await f.snapshot()).to.equal(saved)
+    const group = await Group.findById(f.group._id)
+    expect(group.isAdmin(f.users[0]._id)).to.equal(true)
+    expect(group.memberIds).to.have.length(4)
+
+    expect(await f.request('post', path, f.users[3])).to.have.status(200)
+    expect(await resolve()).to.have.status(200)
+    expect((await User.findById(f.users[3]._id)).coinBalance).to.equal(800)
+    expect(await f.request('post', path, f.users[1])).to.have.status(200)
+    expect((await Group.findById(f.group._id)).isMember(f.users[1]._id)).to.equal(false)
+  })
+
+  it('only checks unresolved predictions in the group being left', async () => {
+    const path = `/api/groups/${f.group.id}`
+    expect(await f.request('post', `${path}/join`, f.users[4])).to.have.status(200)
+    expect(await f.request('post', `${path}/leave`, f.users[4])).to.have.status(200)
+    expect((await Group.findById(f.groups[1]._id)).isMember(f.users[4]._id)).to.equal(true)
+    expect((await Prediction.findById(f.predictions[3]._id)).result).to.equal(null)
+  })
+
+  it('keeps simultaneous prediction creation and leaving consistent', async () => {
+    const path = `/api/groups/${f.group.id}`
+    const [created, left] = await Promise.all([
+      f.request('post', `${path}/predictions`, f.users[3]).send(validPrediction()),
+      f.request('post', `${path}/leave`, f.users[3])
+    ])
+    if (left.status === 200) {
+      expect(created).to.have.status(403)
+    } else {
+      expect(left).to.have.status(400)
+      expect(created).to.have.status(200)
+    }
+    const group = await Group.findById(f.group._id)
+    expect(group.isMember(f.users[3]._id)).to.equal(created.status === 200)
+    expect(await Prediction.countDocuments({ groupId: group.id, creatorId: f.users[3].id }))
+      .to.equal(created.status === 200 ? 1 : 0)
   })
 })
