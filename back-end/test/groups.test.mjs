@@ -849,5 +849,166 @@ describe('Group routes', function () {
         2300, 1200, 1200, 800
       ])
     })
+        it('returns a 401 when the user is signed out', async () => {
+      // arrange -> use a real group without signing in
+      const path = `/api/groups/${rivals.id}/leaderboard`
+
+      // act -> try to open the leaderboard without a token
+      const res = await request.execute(app).get(path)
+
+      // assert -> the route asks the user to log in
+      expect(res).to.have.status(401)
+      expect(res.body.tokenRejected).to.equal(true)
+    })
+
+    it('returns a 403 when the user is outside the group', async () => {
+      // arrange -> Alex belongs to Family Group Chat
+      const path = `/api/groups/${rivals.id}/leaderboard`
+
+      // act -> Alex tries to open the Roommate Rivals leaderboard
+      const res = await requestAs(alex, 'get', path)
+
+      // assert -> only members of Roommate Rivals can see its rankings
+      expect(res).to.have.status(403)
+      expect(res.body.error).to.equal('You are not a member of this group.')
+    })
+
+    it("returns a member's saved display name and profile picture", async () => {
+      // arrange -> save a display name and profile picture for Maya
+      await User.updateOne({ _id: maya._id }, {
+        displayName: 'Maya C.',
+        photoUrl: mayaPhotoUrl
+      })
+
+      try {
+        // act -> Jordan opens the leaderboard
+        const res = await requestAs(jordan, 'get', `/api/groups/${rivals.id}/leaderboard`)
+
+        // assert -> Maya's row shows her saved profile info and balance
+        expect(res).to.have.status(200)
+        const mayaRow = res.body.find((member) => member.id === maya.id)
+        expect(mayaRow).to.deep.equal({
+          id: maya.id,
+          name: maya.name,
+          displayName: 'Maya C.',
+          photoUrl: mayaPhotoUrl,
+          coinBalance: 1200
+        })
+      } finally {
+        await User.updateOne({ _id: maya._id }, { $unset: { displayName: 1, photoUrl: 1 } })
+      }
+    })
+
+    it("updates the rankings after a member's balance changes", async () => {
+      // arrange -> check the rankings before Sam's balance changes
+      const path = `/api/groups/${rivals.id}/leaderboard`
+      const before = await requestAs(jordan, 'get', path)
+
+      // act -> raise Sam's balance and load the leaderboard again
+      await User.updateOne({ _id: sam._id }, { coinBalance: 2600 })
+      const after = await requestAs(jordan, 'get', path)
+
+      // assert -> Sam moves ahead of Priya with the updated balance
+      expect(before).to.have.status(200)
+      expect(before.body[0].id).to.equal(priya.id)
+      expect(after).to.have.status(200)
+      expect(after.body[0]).to.include({ id: sam.id, coinBalance: 2600 })
+    })
+        it('returns the right rankings for each group a user belongs to', async () => {
+      // arrange -> Sam belongs to Roommate Rivals and Gym Buddies
+      const rivalsPath = `/api/groups/${rivals.id}/leaderboard`
+      const gymPath = `/api/groups/${gym.id}/leaderboard`
+
+      // act -> Sam opens both leaderboards
+      const rivalsRes = await requestAs(sam, 'get', rivalsPath)
+      const gymRes = await requestAs(sam, 'get', gymPath)
+
+      // assert -> the member list and order match each selected group
+      expect(rivalsRes).to.have.status(200)
+      expect(rivalsRes.body.map((member) => member.id)).to.deep.equal([
+        priya.id, maya.id, jordan.id, sam.id
+      ])
+      expect(gymRes).to.have.status(200)
+      expect(gymRes.body.map((member) => member.id)).to.deep.equal([
+        priya.id, sam.id
+      ])
+    })
+
+    it('lets a new member see the leaderboard after joining', async () => {
+      // arrange -> Alex tries the leaderboard before joining Roommate Rivals
+      const path = `/api/groups/${rivals.id}/leaderboard`
+      const before = await requestAs(alex, 'get', path)
+
+      // act -> Alex joins and opens the leaderboard again
+      const join = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+      const after = await requestAs(alex, 'get', path)
+
+      // assert -> the rankings now include the new member's saved balance
+      expect(before).to.have.status(403)
+      expect(join).to.have.status(200)
+      expect(after).to.have.status(200)
+      expect(after.body.map((member) => member.id)).to.deep.equal([
+        priya.id, maya.id, jordan.id, alex.id, sam.id
+      ])
+      const alexRow = after.body.find((member) => member.id === alex.id)
+      expect(alexRow).to.include({
+        id: alex.id,
+        name: alex.name,
+        coinBalance: alex.coinBalance
+      })
+    })
+
+    it('removes a member from the leaderboard after they leave', async () => {
+      // arrange -> Sam opens the Roommate Rivals leaderboard before leaving
+      const path = `/api/groups/${rivals.id}/leaderboard`
+      const before = await requestAs(sam, 'get', path)
+
+      // act -> Sam leaves Roommate Rivals and both users check the affected rankings
+      const leave = await requestAs(sam, 'post', `/api/groups/${rivals.id}/leave`)
+      const formerMemberRes = await requestAs(sam, 'get', path)
+      const remainingMemberRes = await requestAs(maya, 'get', path)
+      const otherGroupRes = await requestAs(sam, 'get', `/api/groups/${gym.id}/leaderboard`)
+
+      // assert -> Sam only loses access to the group he left
+      expect(before).to.have.status(200)
+      expect(before.body.map((member) => member.id)).to.include(sam.id)
+      expect(leave).to.have.status(200)
+      expect(formerMemberRes).to.have.status(403)
+      expect(remainingMemberRes).to.have.status(200)
+      expect(remainingMemberRes.body.map((member) => member.id)).to.deep.equal([
+        priya.id, maya.id, jordan.id
+      ])
+      expect(otherGroupRes).to.have.status(200)
+      expect(otherGroupRes.body.map((member) => member.id)).to.deep.equal([
+        priya.id, sam.id
+      ])
+    })
+
+    it('includes members with zero coins at the bottom of the rankings', async () => {
+      // arrange -> Sam has used all of his available coins
+      await User.updateOne({ _id: sam._id }, { coinBalance: 0 })
+      const path = `/api/groups/${rivals.id}/leaderboard`
+
+      // act -> Sam checks his place on the leaderboard
+      const res = await requestAs(sam, 'get', path)
+
+      // assert -> all four members are shown, with Sam last at zero coins
+      expect(res).to.have.status(200)
+      expect(res.body).to.have.lengthOf(4)
+      const lastMember = res.body[res.body.length - 1]
+      expect(lastMember).to.include({ id: sam.id, coinBalance: 0 })
+    })
+
+    it('returns a 404 when the group ID has the wrong format', async () => {
+      // arrange -> the URL has an invalid group ID
+      const path = '/api/groups/not-a-group-id/leaderboard'
+
+      // act -> Maya requests the leaderboard
+      const res = await requestAs(maya, 'get', path)
+
+      // assert -> the route responds with a group not found error
+      expect(res).to.have.status(404)
+      expect(res.body.error).to.equal('This group could not be found.')
+    })
   })
 })
