@@ -38,9 +38,9 @@ describe('Reading predictions', function () {
   it('returns bettor names and stakes for each outcome', async () => {
     const choices = [[0, 'Yes'], [3, 'Yes'], [2, 'No']]
     for (const [user, outcome] of choices) {
-      await Prediction.updateOne({ _id: f.predictions[0]._id }, {
-        $push: { bets: { userId: f.users[user].id, outcome, amount: 25 } }
-      }, { runValidators: true })
+      const bet = await f.request('post', `/api/predictions/${f.predictions[0].id}/bets`, f.users[user])
+        .send({ outcome, amount: 25 })
+      expect(bet).to.have.status(200)
     }
     const res = await f.request('get', `/api/groups/${f.group.id}/predictions`, f.users[1])
     expect(res).to.have.status(200)
@@ -73,7 +73,7 @@ describe('Reading predictions', function () {
     const path = `/api/predictions/${f.predictions[0].id}`
     const actions = [
       ['post', `/api/groups/${f.group.id}/predictions`], ['post', path],
-      ['delete', path]
+      ['delete', path], ['post', `${path}/bets`], ['post', `${path}/resolve`]
     ]
     const saved = await f.snapshot()
     for (const [method, url] of actions) {
