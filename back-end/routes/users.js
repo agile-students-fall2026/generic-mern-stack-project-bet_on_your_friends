@@ -85,6 +85,17 @@ const passwordValidation = [
     .withMessage('New password must be different from your current password.')
 ]
 
+// security question fields checked before anything reaches MongoDB
+const securityQuestionsValidation = [
+  body('currentPassword')
+    .isString().withMessage('Please enter your current password.')
+    .bail()
+    .notEmpty().withMessage('Please enter your current password.'),
+  body('securityQuestions')
+    .custom(validSecurityQuestions)
+    .withMessage('Please choose two different security questions with different valid answers.')
+]
+
 // userId in the URL must be the logged-in user from the token
 // users can only change their own account
 function requireOwnAccount(req, res, next) {
@@ -179,26 +190,11 @@ router.patch(
   requireAuth,
   requireOwnAccount,
   securitySettingsLimiter,
+  securityQuestionsValidation,
+  validate,
   async (req, res) => {
-    const {
-      currentPassword,
-      securityQuestions
-    } = req.body ?? {}
-
-    if (
-      typeof currentPassword !== 'string' ||
-      currentPassword === ''
-    ) {
-      return res.status(400).json({
-        error: 'Please enter your current password.'
-      })
-    }
-
-    if (!validSecurityQuestions(securityQuestions)) {
-      return res.status(400).json({
-        error: 'Please choose two different security questions with different valid answers.'
-      })
-    }
+    // validated security question fields from express-validator
+    const { currentPassword, securityQuestions } = matchedData(req)
 
     try {
       const user = await User.findById(req.user._id)
@@ -263,7 +259,6 @@ router.get('/:userId/groups', requireAuth, async (req, res) => {
   }
 })
 
-// my bets -> GET /api/users/:userId/bets
 // my bets -> GET /api/users/:userId/bets
 router.get('/:userId/bets', requireAuth, async (req, res) => {
   const userId = req.user.id

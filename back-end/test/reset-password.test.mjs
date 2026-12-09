@@ -167,19 +167,43 @@ describe('Password recovery', function () {
     }
   })
 
-  it('allows users to update security questions', async () => {
-    // arrange -> prepare security questions and account credentials
+  it('rejects unauthorized security question updates', async () => {
+    // arrange -> prepare account credentials + security questions
     const path = `/api/users/${user.id}/security-questions`
     const body = { currentPassword: oldPassword, securityQuestions }
 
-    // act -> try updating questions without and with a JWT
+    // act -> try updating without a JWT or with an incorrect password
     const unauthorized = await request.execute(app).patch(path).send(body)
-    const res = await request.execute(app).patch(path)
-      .set('Authorization', `Bearer ${user.token}`).send(body)
+    const incorrect = await request.execute(app).patch(path)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ ...body, currentPassword: 'WrongPassword123' })
 
-    // assert -> only authenticated user can update questions
+    // assert -> both requests are rejected
     expect(unauthorized).to.have.status(401)
+    expect(incorrect).to.have.status(401)
+    expect(incorrect.body.error).to.equal('Your current password is incorrect.')
+  })
+
+  it('resets password using updated security answers', async () => {
+    // arrange -> prepare new security answers
+    const body = validReset()
+    body.securityQuestions[0].answer = 'UpdatedAnswerOne'
+    body.securityQuestions[1].answer = 'UpdatedAnswerTwo'
+
+    // act -> update questions + try resetting with old and new answers
+    const res = await request.execute(app)
+      .patch(`/api/users/${user.id}/security-questions`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({
+        currentPassword: oldPassword,
+        securityQuestions: body.securityQuestions
+      })
+
+    // assert -> questions updated + only new answers work
     expect(res).to.have.status(200)
+    expect(await resetPassword(validReset())).to.have.status(401)
+    expect(await resetPassword(body)).to.have.status(200)
+    expect(await logIn(user.email, newPassword)).to.have.status(200)
   })
 
   it('limits repeated password reset attempts', async () => {

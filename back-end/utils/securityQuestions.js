@@ -24,7 +24,7 @@ function validSecurityQuestions(questions) {
     question &&
     questionIds.includes(question.questionId) &&
     typeof question.answer === 'string' &&
-    question.answer.length <= 256
+    question.answer.length <= 64
   )) {
     return false
   }

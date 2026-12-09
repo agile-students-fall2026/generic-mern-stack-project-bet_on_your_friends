@@ -267,13 +267,29 @@ router.post('/signup', async (req, res) => { // database operations return promi
 // password reset -> POST /api/auth/reset-password
 const resetPasswordValidation = [
   body('email')
-    .isString()
-    .withMessage('Please enter a valid email address.')
+    .isString().withMessage('Please enter a valid email address.')
     .bail()
     .trim()
     .toLowerCase()
-    .matches(emailPattern)
-    .withMessage('Please enter a valid email address.')
+    .matches(emailPattern).withMessage('Please enter a valid email address.'),
+  body('securityQuestions')
+    .custom(validSecurityQuestions)
+    .withMessage('Please provide answers to both security questions.'),
+  body('newPassword')
+    .isString().withMessage('Password does not meet the requirements.')
+    .bail()
+    .custom((password) => password.length >= 8 && 
+    password.length <= 64)
+    .withMessage('Password does not meet the requirements.')
+    .bail()
+    .matches(/[A-Z]/).withMessage('Password must include an uppercase letter.')
+    .matches(/[a-z]/).withMessage('Password must include a lowercase letter.')
+    .matches(/[0-9]/).withMessage('Password must include a number.')
+    .custom((password) => !bcrypt.truncates(password))
+    .withMessage('Password is too long.'),
+  body('confirmPassword')
+    .custom((confirmPassword, { req }) => confirmPassword === req.body.newPassword)
+    .withMessage('Passwords do not match.')
 ]
 
 router.post(
@@ -283,42 +299,8 @@ router.post(
   validate,
   resetAccountLimiter,
   async (req, res) => {
-    const { email } = matchedData(req)
-
-    const {
-      securityQuestions,
-      newPassword,
-      confirmPassword
-    } = req.body ?? {}
-
-    // ensure both security questions were answered
-    if (!validSecurityQuestions(securityQuestions)) {
-      return res.status(400).json({
-        error: 'Please provide answers to both security questions.'
-      })
-    }
-
-    // same password requirements as Create Account
-    const passwordValid =
-      typeof newPassword === 'string' &&
-      newPassword.length >= 8 &&
-      newPassword.length <= 64 &&
-      /[A-Z]/.test(newPassword) &&
-      /[a-z]/.test(newPassword) &&
-      /[0-9]/.test(newPassword) &&
-      !bcrypt.truncates(newPassword)
-
-    if (!passwordValid) {
-      return res.status(400).json({
-        error: 'Password does not meet the requirements.'
-      })
-    }
-
-    if (newPassword !== confirmPassword) {
-      return res.status(400).json({
-        error: 'Passwords do not match.'
-      })
-    }
+    // validated password reset fields from express-validator
+    const { email, securityQuestions, newPassword } = matchedData(req)
 
     const incorrectAnswers =
       'Incorrect email or security question answers.'
