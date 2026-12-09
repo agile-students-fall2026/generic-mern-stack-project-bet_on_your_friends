@@ -68,6 +68,15 @@ function Login() {
           Log In
         </h1>
 
+        {location.state?.passwordReset && (
+          <p
+            className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700"
+            role="status"
+          >
+          Password reset successfully. Log in using your new password.
+        </p>
+      )}
+
         <p className="mt-2 text-gray-500">
           Welcome back! Your groups are waiting.
         </p>
@@ -113,6 +122,15 @@ function Login() {
               }}
             />
           </label>
+
+          <p className="text-right text-sm">
+            <Link
+            to="/forgot-password"
+            className="font-semibold text-nyu-violet"
+            >
+              Forgot Password?
+            </Link>
+          </p>
 
           {loginError && (
             <p className="text-sm text-red-600" role="alert">

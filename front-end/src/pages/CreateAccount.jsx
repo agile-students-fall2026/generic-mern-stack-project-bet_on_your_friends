@@ -2,6 +2,11 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/auth'
 import { apiRequest } from '../services/api'
+import SecurityQuestions from '../components/SecurityQuestions'
+import {
+  emptySecurityQuestions,
+  validSecurityQuestions
+} from '../services/securityQuestions'
 
 // form input stlying -> rounded boxes
 const inputStyle =
@@ -58,6 +63,7 @@ function CreateAccount() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [emailError, setEmailError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [securityQuestions, setSecurityQuestions] = useState(emptySecurityQuestions)
 
 
   // name must be 3-30 characters, not counting spaces
@@ -92,6 +98,7 @@ function CreateAccount() {
     oldEnough &&
     passwordValid &&
     passwordsMatch &&
+    validSecurityQuestions(securityQuestions) &&
     !submitting
 
 
@@ -114,7 +121,8 @@ async function handleSubmit(event) {
           email,
           dateOfBirth,
           password,
-          confirmPassword
+          confirmPassword,
+          securityQuestions
         }
       })
 
@@ -279,6 +287,12 @@ async function handleSubmit(event) {
               </p>
             )}
           </label>
+
+          <SecurityQuestions
+          questions={securityQuestions}
+          setQuestions={setSecurityQuestions}
+          settingUp
+          />
 
           {/* button disabled until all fields are valid */}
           <button

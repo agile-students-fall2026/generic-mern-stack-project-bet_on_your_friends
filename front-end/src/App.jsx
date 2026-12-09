@@ -12,6 +12,7 @@ import Profile from './pages/Profile'
 import Predictions from './pages/Predictions'
 import Leaderboard from './pages/Leaderboard'
 import MyBets from './pages/MyBets'
+import ForgotPassword from './pages/ForgotPassword'
 
 // home page with sign up or login
 function Home() {
@@ -60,6 +61,7 @@ function App() {
       <Route path="/" element={<Home />} />
       <Route path="/signup" element={<CreateAccount />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
 
       <Route element={<RequireAuth />}>
         <Route path="/groups" element={<MyGroups />} />
