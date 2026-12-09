@@ -4,6 +4,7 @@ import AppLayout from '../components/AppLayout'
 import Toast from '../components/Toast'
 import { getDisplayName, useAuth } from '../context/auth'
 import { apiRequest, uploadImage, showFallbackPhoto } from '../services/api'
+import SecurityQuestionSettings from '../components/SecurityQuestionSettings'
 
 // form input stlying -> rounded boxes
 // red outline -> error
@@ -368,6 +369,8 @@ function Profile() {
           {changingPassword ? 'Changing password...' : 'Change Password'}
         </button>
       </form>
+
+      <SecurityQuestionSettings />
 
       <button
         type="button"
