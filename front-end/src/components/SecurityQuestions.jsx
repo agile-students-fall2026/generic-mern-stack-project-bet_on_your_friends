@@ -72,7 +72,7 @@ function SecurityQuestions({
               placeholder="Enter your answer"
               autoComplete="off"
               required
-              maxLength={256}
+              maxLength={64}
               className={inputStyle}
               value={question.answer}
               onChange={(event) =>

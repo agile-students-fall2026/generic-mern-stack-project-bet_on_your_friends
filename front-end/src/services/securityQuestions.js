@@ -50,7 +50,7 @@ export function validSecurityQuestions(questions) {
 
   const validAnswers =
     answers[0] !== answers[1] &&
-    questions.every((question) => question.answer.length <= 256) &&
+    questions.every((question) => question.answer.length <= 64) &&
     answers.every((answer) =>
       answer.length >= 3 &&
       answer.length <= 64 &&
