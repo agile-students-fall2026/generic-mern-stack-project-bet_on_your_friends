@@ -48,6 +48,11 @@ async function requireAuth(req, res, next) {
     return rejectToken(res)
   }
 
+  // reject JWTs issued before the user's password was reset
+  if ((payload.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+    return rejectToken(res, 'Please log in again.')
+  }
+
   // routes afterwards can use logged-in user
   req.user = user
   next()

@@ -4,6 +4,21 @@ const Schema = mongoose.Schema
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 
+const { questionIds } = require('../utils/securityQuestions.js')
+
+// security questions and hashed answers stored with each user
+const SecurityQuestionSchema = new Schema({
+  questionId: {
+    type: String,
+    enum: questionIds,
+    required: true
+  },
+  answerHash: {
+    type: String,
+    required: true
+  }
+}, { _id: false })
+
 // mongoose model for a user
 const UserSchema = new Schema({
   name: {
@@ -36,6 +51,15 @@ const UserSchema = new Schema({
   },
   photoUrl: {
     type: String
+  },
+  securityQuestions: {
+    type: [SecurityQuestionSchema],
+    select: false,
+    default: undefined
+  },
+  sessionVersion: {
+    type: Number,
+    default: 0
   }
 })
 
@@ -69,7 +93,8 @@ UserSchema.methods.generateJWT = function () {
   return jwt.sign(
     {
       id: this._id.toString(),
-      email: this.email
+      email: this.email,
+      sessionVersion: this.sessionVersion ?? 0
     },
     process.env.JWT_SECRET,
     { expiresIn: `${process.env.JWT_EXP_DAYS}d` }

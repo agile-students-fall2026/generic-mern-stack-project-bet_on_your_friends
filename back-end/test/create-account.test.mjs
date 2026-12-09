@@ -29,7 +29,17 @@ function validAccount() {
     // which made sports betting illegal on the federal level. 
     // 34 years later and we're building bet on your friends since the law was overturned in 2018
     password: 'Password123',
-    confirmPassword: 'Password123'
+    confirmPassword: 'Password123',
+    securityQuestions: [
+      {
+        questionId: 'first-pet',
+        answer: 'PrivateAnswerOne'
+      },
+      {
+        questionId: 'first-school',
+        answer: 'PrivateAnswerTwo'
+      }
+    ]
   }
 }
 
@@ -260,6 +270,87 @@ describe('POST /api/auth/signup', function () {
       .send(account)
 
     // assert -> validation fails + no account is created
+    expect(res).to.have.status(400)
+
+    expect(await User.findOne({
+      email: account.email
+    })).to.equal(null)
+  })
+  
+  it('stores security question answers as hashes', async () => {
+    // arrange -> prepare valid account information
+    const account = validAccount()
+
+    // act -> create account with security questions
+    const res = await request.execute(app)
+      .post('/api/auth/signup')
+      .send(account)
+
+    const user = await User.findOne({
+      email: account.email
+    }).select('+securityQuestions')
+
+    // assert -> account was created + both security questions were saved
+    expect(res).to.have.status(201)
+    expect(user.securityQuestions).to.have.lengthOf(2)
+
+    // make sure each answer was hashed and matches the original answer
+    for (let i = 0; i < 2; i++) {
+      const saved = user.securityQuestions[i]
+      const original = account.securityQuestions[i]
+
+      expect(saved.questionId).to.equal(original.questionId)
+      expect(saved.answerHash).to.not.equal(original.answer)
+      expect(saved.answer).to.equal(undefined)
+
+      expect(
+        await bcrypt.compare(
+          original.answer.toLowerCase(),
+          saved.answerHash
+        )
+      ).to.equal(true)
+    }
+
+    // security questions must never be included in response
+    expect(res.body).to.not.have.property('securityQuestions')
+
+    // security questions must not be returned by default when querying a user
+    const publicUser = await User.findById(user._id)
+
+    expect(publicUser.securityQuestions).to.equal(undefined)
+  })
+
+  it('rejects registration without security questions', async () => {
+    // arrange -> remove security questions from valid account
+    const account = validAccount()
+    delete account.securityQuestions
+
+    // act -> try registering without security questions
+    const res = await request.execute(app)
+      .post('/api/auth/signup')
+      .send(account)
+
+    // assert -> validation fails + no account is created
+    expect(res).to.have.status(400)
+
+    expect(await User.findOne({
+      email: account.email
+    })).to.equal(null)
+  })
+
+  it('rejects duplicate security questions', async () => {
+    // arrange -> both security questions are the same
+    const account = validAccount()
+
+    account.securityQuestions[1].questionId =
+      account.securityQuestions[0].questionId
+
+    // act -> try registering with duplicate security questions
+    const res = await request.execute(app)
+      .post('/api/auth/signup')
+      .send(account)
+
+    // assert -> duplicate questions rejected without creating an account
     expect(res).to.have.status(400)
 
     expect(await User.findOne({

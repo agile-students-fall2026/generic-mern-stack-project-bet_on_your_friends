@@ -7,6 +7,14 @@ const validate = require('../middleware/validate.js')
 
 const router = express.Router()
 
+const {
+  validSecurityQuestions,
+  hashSecurityQuestions,
+  verifySecurityQuestions,
+  resetIpLimiter,
+  resetAccountLimiter
+} = require('../utils/securityQuestions.js')
+
 // same email check as the Login page on the front-end
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -116,7 +124,8 @@ router.post('/signup', async (req, res) => { // database operations return promi
     email,
     dateOfBirth,
     password,
-    confirmPassword
+    confirmPassword,
+    securityQuestions
   } = req.body ?? {}
 
   // all fields must have values before the account can be created
@@ -185,6 +194,14 @@ router.post('/signup', async (req, res) => { // database operations return promi
     })
   }
 
+  // user must choose two different security questions
+  // and provide a valid answer for each question
+  if (!validSecurityQuestions(securityQuestions)) {
+    return res.status(400).json({
+      error: 'Please choose two different security questions with different answers.'
+    })
+  }
+
   // all requirements were met, so create new account
   try {
     // make sure unique email index has been initialized
@@ -206,7 +223,8 @@ router.post('/signup', async (req, res) => { // database operations return promi
       name: name.trim(),
       email: normalizedEmail,
       dateOfBirth,
-      password
+      password,
+      securityQuestions: await hashSecurityQuestions(securityQuestions)
     })
 
     // make sure JWT configuration is valid before saving account
@@ -245,5 +263,134 @@ router.post('/signup', async (req, res) => { // database operations return promi
     })
   }
 })
+
+// password reset -> POST /api/auth/reset-password
+const resetPasswordValidation = [
+  body('email')
+    .isString()
+    .withMessage('Please enter a valid email address.')
+    .bail()
+    .trim()
+    .toLowerCase()
+    .matches(emailPattern)
+    .withMessage('Please enter a valid email address.')
+]
+
+router.post(
+  '/reset-password',
+  resetIpLimiter,
+  resetPasswordValidation,
+  validate,
+  resetAccountLimiter,
+  async (req, res) => {
+    const { email } = matchedData(req)
+
+    const {
+      securityQuestions,
+      newPassword,
+      confirmPassword
+    } = req.body ?? {}
+
+    // ensure both security questions were answered
+    if (!validSecurityQuestions(securityQuestions)) {
+      return res.status(400).json({
+        error: 'Please provide answers to both security questions.'
+      })
+    }
+
+    // same password requirements as Create Account
+    const passwordValid =
+      typeof newPassword === 'string' &&
+      newPassword.length >= 8 &&
+      newPassword.length <= 64 &&
+      /[A-Z]/.test(newPassword) &&
+      /[a-z]/.test(newPassword) &&
+      /[0-9]/.test(newPassword) &&
+      !bcrypt.truncates(newPassword)
+
+    if (!passwordValid) {
+      return res.status(400).json({
+        error: 'Password does not meet the requirements.'
+      })
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        error: 'Passwords do not match.'
+      })
+    }
+
+    const incorrectAnswers =
+      'Incorrect email or security question answers.'
+
+    try {
+      // retrieve fields that are normally hidden from queries
+      const user = await User.findOne({ email })
+        .select('+securityQuestions +password')
+
+      // both answers must match each questions
+      const answersValid = await verifySecurityQuestions(
+        user?.securityQuestions,
+        securityQuestions
+      )
+
+      // same error for unknown email and incorrect answers
+      if (!user || !answersValid) {
+        return res.status(401).json({
+          error: incorrectAnswers
+        })
+      }
+
+      // new password cannot be the same as the old password
+      if (user.validPassword(newPassword)) {
+        return res.status(400).json({
+          error: 'New password must be different from your current password.'
+        })
+      }
+
+      // updateOne does not run the User pre-save hook
+      // so hash the new password before updating MongoDB
+      const passwordHash = await bcrypt.hash(newPassword, 10)
+
+      // ensure credentials haven't changed since we verified them
+      const result = await User.updateOne(
+        {
+          _id: user._id,
+          password: user.password,
+          securityQuestions: {
+            $all: user.securityQuestions.map((question) => ({
+              $elemMatch: {
+                questionId: question.questionId,
+                answerHash: question.answerHash
+              }
+            }))
+          }
+        },
+        {
+          $set: { password: passwordHash },
+          $inc: { sessionVersion: 1 }
+        }
+      )
+
+      if (result.matchedCount === 0) {
+        return res.status(409).json({
+          error: 'Your account information changed. Please try again.'
+        })
+      }
+
+      // old JWTs no longer work after sessionVersion increases
+      res.json({
+        message: 'Password reset successfully. Please log in.'
+      })
+    } catch (err) {
+      // avoid logging sensitive recovery information
+      console.error('Unable to reset password:', err.name)
+
+      return res.status(500).json({
+        error: 'Unable to reset password. Please try again.'
+      })
+    }
+  }
+)
 
 module.exports = router
