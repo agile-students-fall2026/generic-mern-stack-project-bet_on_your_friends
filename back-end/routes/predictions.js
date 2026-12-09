@@ -1,7 +1,6 @@
 const express = require('express')
 const { randomUUID } = require('crypto')
 const { body } = require('express-validator')
-const { db, toPublicUser } = require('../data')
 const mongoose = require('mongoose')
 const Group = require('../models/Group.js')
 const User = require('../models/User.js')
@@ -10,36 +9,6 @@ const requireAuth = require('../middleware/requireAuth.js')
 const validate = require('../middleware/validate.js')
 
 const router = express.Router()
-
-// find the account and check group membership
-function getMockMemberData(req, res) {
-  const prediction = db.predictions.find((item) => item.id === req.params.predictionId)
-  if (req.params.predictionId && !prediction) {
-    res.status(404).json({ error: 'Prediction not found.' })
-    return null
-  }
-
-  const groupId = prediction ? prediction.groupId : req.params.groupId
-  const group = db.groups.find((item) => item.id === groupId)
-  if (!group) {
-    res.status(404).json({ error: 'Group not found.' })
-    return null
-  }
-
-  // use the mock account id sent by the front end
-  const userId = req.body?.userId ?? req.query.userId
-  const user = db.users.find((account) => account.id === userId)
-  if (!user) {
-    res.status(404).json({ error: 'This account does not exist.' })
-    return null
-  }
-  if (!group.memberIds.includes(user.id)) {
-    res.status(403).json({ error: 'You must belong to this group.' })
-    return null
-  }
-
-  return { group, user, prediction }
-}
 
 function requestError(message, status = 400) {
   const error = new Error(message)
@@ -123,18 +92,6 @@ async function updateCount(group, session) {
     { _id: group._id }, { $set: { openPredictions: group.openPredictions } }, { session }
   )
   if (!result.matchedCount) throw requestError('Group not found.', 404)
-}
-
-// count unresolved predictions whose deadlines have not passed
-function updateMockCount(group) {
-  group.openPredictions = db.predictions.filter((prediction) =>
-    prediction.groupId === group.id && !prediction.result && new Date(prediction.deadline) > new Date()
-  ).length
-}
-
-// include the current deadline status
-function publicPrediction(prediction) {
-  return { ...prediction, bettingClosed: new Date(prediction.deadline) <= new Date() }
 }
 
 router.get('/groups/:groupId/predictions', requireAuth, async (req, res) => {
@@ -290,82 +247,85 @@ router.delete('/predictions/:predictionId', requireAuth, async (req, res) => {
   }
 })
 
-// resolve a prediction and update balances
-router.post('/predictions/:predictionId/resolve', (req, res) => {
-  const data = getMockMemberData(req, res)
-  if (!data) return
-  const { prediction, user } = data
-  const { outcome } = req.body ?? {}
-  if (prediction.creatorId !== user.id) {
-    return res.status(403).json({ error: 'Only the creator can resolve this prediction.' })
-  }
-  if (prediction.result) return res.status(400).json({ error: 'This prediction has already been resolved.' })
-  if (!prediction.outcomes.includes(outcome)) return res.status(400).json({ error: 'Choose the final outcome.' })
+router.post('/predictions/:predictionId/resolve', requireAuth, async (req, res) => {
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const { group, prediction, user } = await getMemberData(req, session)
+      const { outcome } = req.body ?? {}
+      if (prediction.creatorId !== user.id) {
+        throw requestError('Only the creator can resolve this prediction.', 403)
+      }
+      if (prediction.result) throw requestError('This prediction has already been resolved.')
+      if (!prediction.outcomes.includes(outcome)) throw requestError('Choose the final outcome.')
 
-  let pool = 0
-  let winningPool = 0
-  for (const bet of prediction.bets) {
-    pool += bet.amount
-    if (bet.outcome === outcome) winningPool += bet.amount
-  }
-  // refund bets if nobody chose the final outcome
-  if (winningPool === 0) {
-    for (const bet of prediction.bets) {
-      db.users.find((person) => person.id === bet.userId).coinBalance += bet.amount
-      bet.payout = bet.amount
-    }
-    prediction.refunded = pool > 0
-  } else {
-    const winners = prediction.bets.filter((bet) => bet.outcome === outcome)
-    let remaining = pool
-    winners.forEach((bet, index) => {
-      let payout = Math.floor(pool * bet.amount / winningPool)
-      // give the last winner any coins left from rounding
-      if (index === winners.length - 1) payout = remaining
-      db.users.find((person) => person.id === bet.userId).coinBalance += payout
-      bet.payout = payout
-      remaining -= payout
+      let pool = 0
+      let winningPool = 0
+      for (const bet of prediction.bets) {
+        pool += bet.amount
+        if (bet.outcome === outcome) winningPool += bet.amount
+        bet.payout = 0
+      }
+      if (winningPool === 0) {
+        for (const bet of prediction.bets) bet.payout = bet.amount
+        prediction.refunded = pool > 0
+      } else {
+        const winners = prediction.bets.filter((bet) => bet.outcome === outcome)
+        let remaining = pool
+        winners.forEach((bet, index) => {
+          bet.payout = index === winners.length - 1
+            ? remaining : Math.floor(pool * bet.amount / winningPool)
+          remaining -= bet.payout
+        })
+      }
+      for (const bet of prediction.bets) {
+        if (bet.payout === 0) continue
+        const paid = await User.updateOne(
+          { _id: bet.userId }, { $inc: { coinBalance: bet.payout } }, { session }
+        )
+        if (!paid.matchedCount) throw new Error('Bettor account not found')
+      }
+      prediction.result = outcome
+      await prediction.save({ session })
+      await updateCount(group, session)
+      return { prediction: prediction.toPublicPrediction(), user: user.toPublicUser() }
     })
+    res.json(result)
+  } catch (error) {
+    return sendError(res, 'resolve prediction', error)
   }
-  for (const bet of prediction.bets) {
-    if (bet.payout === undefined) bet.payout = 0
-  }
-  prediction.result = outcome
-  updateMockCount(data.group)
-  res.json({ prediction: publicPrediction(prediction), user: toPublicUser(user) })
 })
 
-// place a bet
-router.post('/predictions/:predictionId/bets', (req, res) => {
-  const data = getMockMemberData(req, res)
-  if (!data) return
-  const { prediction, user } = data
-  const { outcome, amount } = req.body ?? {}
-  if (prediction.result || new Date(prediction.deadline) <= new Date()) {
-    return res.status(400).json({ error: 'Betting is closed.' })
+router.post('/predictions/:predictionId/bets', requireAuth, async (req, res) => {
+  try {
+    const result = await mongoose.connection.transaction(async (session) => {
+      const { prediction, user } = await getMemberData(req, session)
+      const { outcome, amount } = req.body ?? {}
+      if (prediction.result || prediction.deadline <= new Date()) {
+        throw requestError('Betting is closed.')
+      }
+      if (prediction.creatorId === user.id) {
+        throw requestError('You cannot bet on your own prediction.', 403)
+      }
+      if (prediction.bets.some((bet) => bet.userId === user.id)) {
+        throw requestError('You can only bet once on each prediction.')
+      }
+      if (!prediction.outcomes.includes(outcome)) throw requestError('Choose an outcome.')
+      if (!Number.isSafeInteger(amount) || amount < 1) throw requestError('Bet at least one whole coin.')
+      if (amount !== prediction.stake) {
+        throw requestError(`This prediction requires a bet of ${prediction.stake} coins.`)
+      }
+      if (amount > user.coinBalance) throw requestError('You do not have enough coins.')
+
+      user.coinBalance -= amount
+      prediction.bets.push({ userId: user.id, outcome, amount, placedAt: new Date() })
+      await prediction.save({ session })
+      await user.save({ session })
+      return { prediction: prediction.toPublicPrediction(), user: user.toPublicUser() }
+    })
+    res.json(result)
+  } catch (error) {
+    return sendError(res, 'place bet', error)
   }
-  if (prediction.creatorId === user.id) {
-    return res.status(403).json({ error: 'You cannot bet on your own prediction.' })
-  }
-  if (prediction.bets.some((bet) => bet.userId === user.id)) {
-    return res.status(400).json({ error: 'You can only bet once on each prediction.' })
-  }
-  if (!prediction.outcomes.includes(outcome)) {
-    return res.status(400).json({ error: 'Choose an outcome.' })
-  }
-  if (!Number.isSafeInteger(amount) || amount < 1) {
-    return res.status(400).json({ error: 'Bet at least one whole coin.' })
-  }
-  if (amount !== prediction.stake) {
-    return res.status(400).json({ error: `This prediction requires a bet of ${prediction.stake} coins.` })
-  }
-  if (amount > user.coinBalance) {
-    return res.status(400).json({ error: 'You do not have enough coins.' })
-  }
-  // deduct coins after all checks pass
-  user.coinBalance -= amount
-  prediction.bets.push({ userId: user.id, outcome, amount, placedAt: new Date().toISOString() })
-  res.json({ prediction: publicPrediction(prediction), user: toPublicUser(user) })
 })
 
 module.exports = router
