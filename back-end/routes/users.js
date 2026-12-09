@@ -12,6 +12,12 @@ const Prediction = require('../models/Prediction.js')
 
 const router = express.Router()
 
+const {
+  validSecurityQuestions,
+  hashSecurityQuestions,
+  securitySettingsLimiter
+} = require('../utils/securityQuestions.js')
+
 // display name length limits
 const minDisplayNameLength = 3
 const maxDisplayNameLength = 30
@@ -79,6 +85,17 @@ const passwordValidation = [
     .withMessage('New password must be different from your current password.')
 ]
 
+// security question fields checked before anything reaches MongoDB
+const securityQuestionsValidation = [
+  body('currentPassword')
+    .isString().withMessage('Please enter your current password.')
+    .bail()
+    .notEmpty().withMessage('Please enter your current password.'),
+  body('securityQuestions')
+    .custom(validSecurityQuestions)
+    .withMessage('Please choose two different security questions with different valid answers.')
+]
+
 // userId in the URL must be the logged-in user from the token
 // users can only change their own account
 function requireOwnAccount(req, res, next) {
@@ -140,15 +157,85 @@ router.patch(
       }
 
       // save new password to MongoDB
-      // user model hashes password before saving, so logging in now needs the new one
-      user.password = newPassword
-      await user.save()
+      const passwordHash = await bcrypt.hash(newPassword, 10)
+      const result = await User.updateOne(
+        {
+          _id: user._id,
+          password: user.password
+        },
+        {
+          $set: { password: passwordHash }
+        }
+      )
+
+      if (result.matchedCount === 0) {
+        return res.status(409).json({
+          error: 'Your password changed. Please try again.'
+        })
+      }
 
       res.json({ message: 'Password updated.' })
     } catch (err) {
       console.error('Unable to change password:', err.name, err.message)
 
       return res.status(500).json({ error: 'Unable to change password. Please try again.' })
+    }
+  }
+)
+
+// configure security questions for an existing account
+// user must know their current password
+router.patch(
+  '/:userId/security-questions',
+  requireAuth,
+  requireOwnAccount,
+  securitySettingsLimiter,
+  securityQuestionsValidation,
+  validate,
+  async (req, res) => {
+    // validated security question fields from express-validator
+    const { currentPassword, securityQuestions } = matchedData(req)
+
+    try {
+      const user = await User.findById(req.user._id)
+        .select('+password')
+
+      if (!user || !user.validPassword(currentPassword)) {
+        return res.status(401).json({
+          error: 'Your current password is incorrect.'
+        })
+      }
+
+      const hashedQuestions =
+        await hashSecurityQuestions(securityQuestions)
+
+      const result = await User.updateOne(
+        {
+          _id: user._id,
+          password: user.password
+        },
+        {
+          $set: {
+            securityQuestions: hashedQuestions
+          }
+        }
+      )
+
+      if (result.matchedCount === 0) {
+        return res.status(409).json({
+          error: 'Your password changed. Please try again.'
+        })
+      }
+
+      res.json({
+        message: 'Security questions updated.'
+      })
+    } catch (err) {
+      console.error('Unable to update security questions:', err.name)
+
+      return res.status(500).json({
+        error: 'Unable to update security questions. Please try again.'
+      })
     }
   }
 )
@@ -172,7 +259,6 @@ router.get('/:userId/groups', requireAuth, async (req, res) => {
   }
 })
 
-// my bets -> GET /api/users/:userId/bets
 // my bets -> GET /api/users/:userId/bets
 router.get('/:userId/bets', requireAuth, async (req, res) => {
   const userId = req.user.id
