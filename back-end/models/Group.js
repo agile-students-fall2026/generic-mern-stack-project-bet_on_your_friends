@@ -72,15 +72,21 @@ GroupSchema.methods.isAdmin = function (userId) {
   return this.adminIds.some((adminId) => adminId.equals(userId))
 }
 
+// check whether a user is allowed to invite friends to the group
+GroupSchema.methods.canInvite = function (userId) {
+  return this.isMember(userId) && (this.whoCanInvite === 'all' || this.isAdmin(userId))
+}
+
 // return group information without MongoDB fields
-GroupSchema.methods.toPublicGroup = function () {
+// invite code is only included for a user who is allowed to invite
+GroupSchema.methods.toPublicGroup = function (userId) {
   return {
     id: this._id.toString(),
     name: this.name,
     description: this.description,
     visibility: this.visibility,
     whoCanInvite: this.whoCanInvite,
-    inviteCode: this.inviteCode,
+    inviteCode: this.canInvite(userId) ? this.inviteCode : undefined,
     adminIds: this.adminIds.map((adminId) => adminId.toString()),
     memberIds: this.memberIds.map((memberId) => memberId.toString()),
     memberLimit: this.memberLimit,
