@@ -251,7 +251,7 @@ router.get('/:userId/groups', requireAuth, async (req, res) => {
   try {
     const userGroups = await Group.find({ memberIds: req.user._id })
 
-    res.json(userGroups.map((group) => group.toPublicGroup()))
+    res.json(userGroups.map((group) => group.toPublicGroup(req.user._id)))
   } catch (err) {
     console.error('Unable to load groups:', err.name, err.message)
 

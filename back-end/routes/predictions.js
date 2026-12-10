@@ -108,7 +108,7 @@ router.get('/groups/:groupId/predictions', requireAuth, async (req, res) => {
       }).select('name displayName photoUrl coinBalance').session(session)
       await updateCount(group, session)
       return {
-        group: group.toPublicGroup(), currentUserId: user.id,
+        group: group.toPublicGroup(user._id), currentUserId: user.id,
         users: users.map((person) => ({
           id: person.id,
           name: person.name,

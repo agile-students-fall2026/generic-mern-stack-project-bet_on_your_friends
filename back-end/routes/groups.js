@@ -36,6 +36,7 @@ const photoSeedPattern = /^[\w-]{1,40}$/
 const groupNotFound = 'This group could not be found.'
 const notMember = 'You are not a member of this group.'
 const notUploadedImage = 'Please choose an image file.'
+const invalidInvite = 'This invite link is invalid or has expired.'
 
 // group fields checked with express-validator before anything reaches MongoDB
 const groupValidation = [
@@ -82,6 +83,17 @@ const groupValidation = [
 const photoValidation = [
   body('photoUrl')
     .custom((photoUrl) => Image.isUploadedImage(photoUrl)).withMessage(notUploadedImage)
+]
+
+// invite code checked with express-validator before it is compared to the group's code
+const joinValidation = [
+  body('inviteCode')
+    .optional({ values: 'falsy' })
+    .isString().withMessage(invalidInvite)
+    .bail()
+    .trim()
+    .toUpperCase()
+    .matches(inviteCodePattern).withMessage(invalidInvite)
 ]
 
 // find a group by its id or null if there isn't one
@@ -138,7 +150,7 @@ router.post('/', requireAuth, groupValidation, validate, async (req, res) => {
       photoUrl: photoUrl || null
     })
 
-    res.status(201).json(group.toPublicGroup())
+    res.status(201).json(group.toPublicGroup(req.user._id))
   } catch (err) {
     return serverError(res, 'create group', err)
   }
@@ -157,17 +169,17 @@ router.get('/invite/:inviteCode', requireAuth, async (req, res) => {
     if (!group) {
       return res
         .status(404)
-        .json({ error: 'This invite link is invalid or has expired.' })
+        .json({ error: invalidInvite })
     }
 
-    res.json(group.toPublicGroup())
+    res.json(group.toPublicGroup(req.user._id))
   } catch (err) {
     return serverError(res, 'load invite', err)
   }
 })
 
 // group details -> GET /api/groups/:groupId
-// includes invite code, who can invite, member limit, and member/admin lists
+// includes who can invite, member limit, member/admin lists, and invite code if user can invite
 router.get('/:groupId', requireAuth, async (req, res) => {
   try {
     const group = await findGroup(req.params.groupId)
@@ -181,7 +193,7 @@ router.get('/:groupId', requireAuth, async (req, res) => {
       return res.status(403).json({ error: notMember })
     }
 
-    res.json(group.toPublicGroup())
+    res.json(group.toPublicGroup(req.user._id))
   } catch (err) {
     return serverError(res, 'load group', err)
   }
@@ -206,7 +218,7 @@ router.patch('/:groupId', requireAuth, photoValidation, validate, async (req, re
     group.photoUrl = photoUrl
     await group.save()
 
-    res.json(group.toPublicGroup())
+    res.json(group.toPublicGroup(req.user._id))
   } catch (err) {
     return serverError(res, 'change group picture', err)
   }
@@ -248,9 +260,11 @@ router.get('/:groupId/members', requireAuth, async (req, res) => {
   }
 })
 
-// join group -> POST /api/groups/:groupId/join
+// join group -> POST /api/groups/:groupId/join with { inviteCode }
 // logged-in user from the token joins the group
-router.post('/:groupId/join', requireAuth, async (req, res) => {
+router.post('/:groupId/join', requireAuth, joinValidation, validate, async (req, res) => {
+  const { inviteCode } = matchedData(req)
+
   try {
     const group = await findGroup(req.params.groupId)
 
@@ -260,7 +274,12 @@ router.post('/:groupId/join', requireAuth, async (req, res) => {
 
     // nothing to add if already a member
     if (group.isMember(req.user._id)) {
-      return res.json(group.toPublicGroup())
+      return res.json(group.toPublicGroup(req.user._id))
+    }
+
+    // private groups can only be joined with their invite code
+    if (group.visibility !== 'public' && inviteCode !== group.inviteCode) {
+      return res.status(403).json({ error: invalidInvite })
     }
 
     // add user only if they aren't a member and group isn't full
@@ -278,7 +297,7 @@ router.post('/:groupId/join', requireAuth, async (req, res) => {
       const latestGroup = await findGroup(req.params.groupId)
 
       if (latestGroup?.isMember(req.user._id)) {
-        return res.json(latestGroup.toPublicGroup())
+        return res.json(latestGroup.toPublicGroup(req.user._id))
       }
 
       // unable to join if member limit hit
@@ -287,7 +306,7 @@ router.post('/:groupId/join', requireAuth, async (req, res) => {
         .json({ error: 'This group is full and cannot be joined.' })
     }
 
-    res.json(joinedGroup.toPublicGroup())
+    res.json(joinedGroup.toPublicGroup(req.user._id))
   } catch (err) {
     return serverError(res, 'join group', err)
   }

@@ -415,6 +415,38 @@ describe('Group routes', function () {
       expect(res.body.adminIds).to.deep.equal([maya.id])
     })
 
+    it('only sends the invite code to admins when only admins can invite', async () => {
+      // arrange -> Jordan joins Family Group Chat as a member, Sam is an admin
+      await Group.updateOne({ _id: family._id }, { $push: { memberIds: jordan._id } })
+
+      // every route that sends back a group's details
+      async function getGroupResponses(user) {
+        const details = await requestAs(user, 'get', `/api/groups/${family.id}`)
+        const myGroups = await requestAs(user, 'get', `/api/users/${user.id}/groups`)
+        const predictions = await requestAs(user, 'get', `/api/groups/${family.id}/predictions`)
+
+        return [
+          details.body,
+          myGroups.body.find((group) => group.id === family.id),
+          predictions.body.group
+        ]
+      }
+
+      // act -> Sam and Jordan get the group from each route
+      const adminGroups = await getGroupResponses(sam)
+      const memberGroups = await getGroupResponses(jordan)
+
+      // assert -> both get the group but only Sam gets its invite code
+      for (const group of adminGroups) {
+        expect(group).to.include({ id: family.id, inviteCode: family.inviteCode })
+      }
+
+      for (const group of memberGroups) {
+        expect(group).to.include({ id: family.id, whoCanInvite: 'admins' })
+        expect(group).to.not.have.property('inviteCode')
+      }
+    })
+
     it('returns a 403 error when the user is not a member', async () => {
       // arrange -> Alex isn't in Roommate Rivals
 
@@ -510,9 +542,10 @@ describe('Group routes', function () {
       // act -> look up the invite code in lowercase
       const res = await requestAs(alex, 'get', `/api/groups/invite/${rivals.inviteCode.toLowerCase()}`)
 
-      // assert -> Roommate Rivals retrieved
+      // assert -> Roommate Rivals retrieved without the code since Alex isn't a member yet
       expect(res).to.have.status(200)
       expect(res.body).to.include({ id: rivals.id, name: 'Roommate Rivals' })
+      expect(res.body).to.not.have.property('inviteCode')
     })
 
     it('returns a 404 error for an invalid invite code', async () => {
@@ -553,8 +586,8 @@ describe('Group routes', function () {
 
   describe('POST /api/groups/:groupId/join', () => {
     it('adds the logged-in user to the group instead of userId', async () => {
-      // arrange -> Alex isn't in Roommate Rivals and sends Jordan's id as userId
-      const body = { userId: jordan.id }
+      // arrange -> Alex has the invite code for Roommate Rivals and sends Jordan's id as userId
+      const body = { userId: jordan.id, inviteCode: rivals.inviteCode }
 
       // act -> Alex joins the group and gets the group's members
       const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`).send(body)
@@ -569,8 +602,9 @@ describe('Group routes', function () {
     it('does not add the user twice when they join again', async () => {
       // arrange -> Alex joins Roommate Rivals, which fills its last spot
       await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+        .send({ inviteCode: rivals.inviteCode })
 
-      // act -> Alex sends the same join request again
+      // act -> Alex joins again without the code since they're already a member
       const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
 
       // assert -> still 5 members with Alex only once, not a group full error
@@ -579,11 +613,94 @@ describe('Group routes', function () {
       expect(res.body.memberIds.filter((id) => id === alex.id)).to.have.lengthOf(1)
     })
 
+    it('does not send the invite code to a new member when only admins can invite', async () => {
+      // arrange -> Jordan has the invite code for Family Group Chat in lowercase
+      const body = { inviteCode: family.inviteCode.toLowerCase() }
+
+      // act -> Jordan joins the group, then sends the join request again
+      const joined = await requestAs(jordan, 'post', `/api/groups/${family.id}/join`).send(body)
+      const joinedAgain = await requestAs(jordan, 'post', `/api/groups/${family.id}/join`).send(body)
+
+      // assert -> Jordan was added but can't get the code to invite others
+      for (const res of [joined, joinedAgain]) {
+        expect(res).to.have.status(200)
+        expect(res.body.memberIds).to.include(jordan.id)
+        expect(res.body).to.not.have.property('inviteCode')
+      }
+    })
+
+    it('lets a user join a public group without an invite code', async () => {
+      // arrange -> Roommate Rivals is public and Alex isn't a member
+      await Group.updateOne({ _id: rivals._id }, { visibility: 'public' })
+
+      // act -> Alex joins the group without a code
+      const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+
+      // assert -> Alex was added
+      expect(res).to.have.status(200)
+      expect(res.body.memberIds).to.include(alex.id)
+    })
+
+    const invalidInvites = [
+      // test for join request with only the group id
+      {
+        problem: 'the invite code is missing',
+        getBody: () => undefined,
+        status: 403
+      },
+      // test for an empty invite code
+      {
+        problem: 'the invite code is empty',
+        getBody: () => ({ inviteCode: '' }),
+        status: 403
+      },
+      // test for another group's invite code
+      {
+        problem: 'the invite code is for another group',
+        getBody: () => ({ inviteCode: family.inviteCode }),
+        status: 403
+      },
+      // test for an invite code that isn't 6 letters and numbers
+      {
+        problem: 'the invite code is in the wrong format',
+        getBody: () => ({ inviteCode: 'ROOM26!' }),
+        status: 400
+      },
+      // test for an invite code that isn't text
+      {
+        problem: 'the invite code is not text',
+        getBody: () => ({ inviteCode: { $ne: '' } }),
+        status: 400
+      },
+      // test for a valid invite code sent in a list
+      {
+        problem: 'the invite code is a list',
+        getBody: () => ({ inviteCode: [rivals.inviteCode] }),
+        status: 400
+      }
+    ]
+
+    for (const { problem, getBody, status } of invalidInvites) {
+      it(`returns a ${status} error when ${problem}`, async () => {
+        // arrange -> Alex isn't in Roommate Rivals and doesn't have a valid invite code
+        const body = getBody()
+
+        // act -> Alex tries to join the group
+        const res = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`).send(body)
+
+        // assert -> invalid invite error with Alex not added
+        expect(res).to.have.status(status)
+        expect(res.body.error).to.equal('This invite link is invalid or has expired.')
+        expect((await Group.findById(rivals._id)).isMember(alex._id)).to.equal(false)
+      })
+    }
+
     it('returns a 400 error when the group is full', async () => {
       // arrange -> Gym Buddies is full without Alex as a member
 
       // act -> Alex tries to join the group
       const res = await requestAs(alex, 'post', `/api/groups/${gym.id}/join`)
+        .send({ inviteCode: gym.inviteCode })
 
       // assert -> group full error with Alex not added
       expect(res).to.have.status(400)
@@ -601,8 +718,10 @@ describe('Group routes', function () {
       try {
         // act -> Alex and Taylor join at the same time
         const results = await Promise.all([
-          requestAs(alex, 'post', `/api/groups/${rivals.id}/join`),
+          requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+            .send({ inviteCode: rivals.inviteCode }),
           requestAs(taylor, 'post', `/api/groups/${rivals.id}/join`)
+            .send({ inviteCode: rivals.inviteCode })
         ])
 
         // assert -> one joined, the other got the group full error, and the limit held
@@ -628,8 +747,8 @@ describe('Group routes', function () {
     })
 
     it('returns a 401 error without a token', async () => {
-      // arrange -> no token, Alex's id in the body
-      const body = { userId: alex.id }
+      // arrange -> no token, Alex's id and a valid invite code in the body
+      const body = { userId: alex.id, inviteCode: rivals.inviteCode }
 
       // act -> try to join Roommate Rivals
       const res = await request.execute(app).post(`/api/groups/${rivals.id}/join`).send(body)
@@ -941,6 +1060,7 @@ describe('Group routes', function () {
 
       // act -> Alex joins and opens the leaderboard again
       const join = await requestAs(alex, 'post', `/api/groups/${rivals.id}/join`)
+        .send({ inviteCode: rivals.inviteCode })
       const after = await requestAs(alex, 'get', path)
 
       // assert -> the rankings now include the new member's saved balance

@@ -146,7 +146,8 @@ describe('Resolving predictions', function () {
 
   it('only checks unresolved predictions in the group being left', async () => {
     const path = `/api/groups/${f.group.id}`
-    expect(await f.request('post', `${path}/join`, f.users[4])).to.have.status(200)
+    expect(await f.request('post', `${path}/join`, f.users[4])
+      .send({ inviteCode: f.group.inviteCode })).to.have.status(200)
     expect(await f.request('post', `${path}/leave`, f.users[4])).to.have.status(200)
     expect((await Group.findById(f.groups[1]._id)).isMember(f.users[4]._id)).to.equal(true)
     expect((await Prediction.findById(f.predictions[3]._id)).result).to.equal(null)
