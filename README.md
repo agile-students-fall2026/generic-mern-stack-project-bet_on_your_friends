@@ -1,5 +1,8 @@
 # Bet on Your Friends
 
+[![CI](https://github.com/agile-students-fall2026/generic-mern-stack-project-bet_on_your_friends/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/agile-students-fall2026/generic-mern-stack-project-bet_on_your_friends/actions/workflows/ci.yml)
+[![CD](https://github.com/agile-students-fall2026/generic-mern-stack-project-bet_on_your_friends/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/agile-students-fall2026/generic-mern-stack-project-bet_on_your_friends/actions/workflows/deploy.yml)
+
 A web app where friends make predictions about things happening in each other's lives using fake money. For example, "Will Alex get an internship by November?" or "Will Sam go to the gym 10 times this month?" The app keeps track of these predictions so everyone can see who was actually right.
 
 Interested? You and your friends can start playing on http://167.99.121.70/ today!
