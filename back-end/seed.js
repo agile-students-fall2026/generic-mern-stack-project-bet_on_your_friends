@@ -1,26 +1,26 @@
 #!/usr/bin/env node
 
 // fills MongoDB with starting accounts and groups so the app has data to show
-require('dotenv').config() // load environmental variables from .env
+require("dotenv").config(); // load environmental variables from .env
 
-const { connectDB, disconnectDB } = require('./config/db')
-const User = require('./models/User.js')
-const Group = require('./models/Group.js')
-const { seedUsers } = require('./data/users')
-const { seedGroups } = require('./data/groups')
+const { connectDB, disconnectDB } = require("./config/db");
+const User = require("./models/User.js");
+const Group = require("./models/Group.js");
+const { seedUsers } = require("./data/users");
+const { seedGroups } = require("./data/groups");
 
 // every seeded account is at least 21 years old
-const seedDateOfBirth = '2000-01-01'
+const seedDateOfBirth = "2000-01-01";
 
 async function seed() {
-  await connectDB()
+  await connectDB();
 
   // MongoDB id of each mock user id so groups can point to real accounts
-  const userIds = {}
+  const userIds = {};
 
   for (const seedUser of seedUsers) {
     // reuse the account if it was already seeded, so running this again doesn't fail on the unique email
-    let user = await User.findOne({ email: seedUser.email })
+    let user = await User.findOne({ email: seedUser.email });
 
     if (!user) {
       // user model hashes password before saving
@@ -29,16 +29,16 @@ async function seed() {
         email: seedUser.email,
         dateOfBirth: seedDateOfBirth,
         password: seedUser.password,
-        coinBalance: seedUser.coinBalance
-      })
+        coinBalance: seedUser.coinBalance,
+      });
     }
 
-    userIds[seedUser.id] = user._id
+    userIds[seedUser.id] = user._id;
   }
 
   for (const seedGroup of seedGroups) {
     // mock group id isn't a MongoDB id, so MongoDB makes a new one
-    const { id, adminIds, memberIds, ...group } = seedGroup
+    const { id, adminIds, memberIds, ...group } = seedGroup;
 
     // reset the group by invite code, so running this again doesn't make a copy
     await Group.findOneAndUpdate(
@@ -47,19 +47,21 @@ async function seed() {
         ...group,
         adminIds: adminIds.map((userId) => userIds[userId]),
         memberIds: memberIds.map((userId) => userIds[userId]),
-        photoUrl: null
+        photoUrl: null,
       },
-      { upsert: true, runValidators: true }
-    )
+      { upsert: true, runValidators: true },
+    );
   }
 
-  console.log(`Seeded ${seedUsers.length} accounts and ${seedGroups.length} groups.`)
+  console.log(
+    `Seeded ${seedUsers.length} accounts and ${seedGroups.length} groups.`,
+  );
 }
 
 // seed the database and always disconnect
 seed()
   .catch((err) => {
-    console.error('Unable to seed the database:', err.name, err.message)
-    process.exitCode = 1
+    console.error("Unable to seed the database:", err.name, err.message);
+    process.exitCode = 1;
   })
-  .finally(disconnectDB)
+  .finally(disconnectDB);
