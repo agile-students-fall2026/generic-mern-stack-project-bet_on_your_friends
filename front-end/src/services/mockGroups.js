@@ -1,128 +1,132 @@
-import { faker } from '@faker-js/faker'
-import { getMockAccountById } from './mockSignUp.js'
-const storageKey = 'betOnYourFriendsGroups'
+import { faker } from "@faker-js/faker";
+import { getMockAccountById } from "./mockSignUp.js";
+const storageKey = "betOnYourFriendsGroups";
 
 // same seed/data every time
-const mockSeed = 2026
-const mockGroupCount = 8
+const mockSeed = 2026;
+const mockGroupCount = 8;
 
-let mockGroupsRequest = null
+let mockGroupsRequest = null;
 
 // capitalize each word
 function toTitleCase(text) {
-  return text.replace(/\b\w/g, (letter) => letter.toUpperCase())
+  return text.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 // generate mock groups
 function generateMockGroups() {
-  faker.seed(mockSeed)
+  faker.seed(mockSeed);
 
   return faker.helpers.multiple(
     () => {
       const memberIds = faker.helpers.multiple(() => faker.string.uuid(), {
-        count: { min: 2, max: 8 }
-      })
+        count: { min: 2, max: 8 },
+      });
 
       return {
         id: faker.string.uuid(),
         name: toTitleCase(`${faker.word.adjective()} ${faker.word.noun()}`),
         description: faker.company.catchPhrase(),
-        visibility: 'private',
-        whoCanInvite: faker.helpers.arrayElement(['all', 'admins']),
-        inviteCode: faker.string.alphanumeric({ length: 6, casing: 'upper' }),
+        visibility: "private",
+        whoCanInvite: faker.helpers.arrayElement(["all", "admins"]),
+        inviteCode: faker.string.alphanumeric({ length: 6, casing: "upper" }),
         adminIds: [memberIds[0]],
         memberIds: memberIds,
         memberLimit: 20,
-        openPredictions: faker.number.int({ min: 0, max: 5 })
-      }
+        openPredictions: faker.number.int({ min: 0, max: 5 }),
+      };
     },
-    { count: mockGroupCount }
-  )
+    { count: mockGroupCount },
+  );
 }
 
 // load mock groups
 function loadMockGroups() {
   if (!mockGroupsRequest) {
-    const savedGroups = sessionStorage.getItem(storageKey)
+    const savedGroups = sessionStorage.getItem(storageKey);
 
     mockGroupsRequest = Promise.resolve(
-      savedGroups ? JSON.parse(savedGroups) : generateMockGroups()
-    )
+      savedGroups ? JSON.parse(savedGroups) : generateMockGroups(),
+    );
   }
 
-  return mockGroupsRequest
+  return mockGroupsRequest;
 }
 
 // save groups for session
 function saveMockGroups(groups) {
-  sessionStorage.setItem(storageKey, JSON.stringify(groups))
+  sessionStorage.setItem(storageKey, JSON.stringify(groups));
 }
 
 // mock picsum seed for group picture
 export function getRandomMockGroupPhotoSeed() {
-  return faker.string.uuid()
+  return faker.string.uuid();
 }
 
 // check if group has reached member limit
 export function isGroupFull(group) {
-  return group.memberLimit != null && group.memberIds.length >= group.memberLimit
+  return (
+    group.memberLimit != null && group.memberIds.length >= group.memberLimit
+  );
 }
 
 // get every group the user is a member of
 export async function getMockGroupsForUser(userId) {
-  const groups = await loadMockGroups()
-  return groups.filter((group) => group.memberIds.includes(userId))
+  const groups = await loadMockGroups();
+  return groups.filter((group) => group.memberIds.includes(userId));
 }
 
 // return a single group by its id
 export async function getMockGroupById(groupId) {
-  const groups = await loadMockGroups()
-  return groups.find((group) => group.id === groupId) ?? null
+  const groups = await loadMockGroups();
+  return groups.find((group) => group.id === groupId) ?? null;
 }
 
 export async function updateMockPredictionCount(groupId, count) {
-  const groups = await loadMockGroups()
-  const group = groups.find((item) => item.id === groupId)
+  const groups = await loadMockGroups();
+  const group = groups.find((item) => item.id === groupId);
   if (group) {
-    group.openPredictions = count
-    saveMockGroups(groups)
+    group.openPredictions = count;
+    saveMockGroups(groups);
   }
 }
 
 // retrieve every member of a group with a mock name
 export async function getMockGroupMembers(groupId) {
-  const group = await getMockGroupById(groupId)
+  const group = await getMockGroupById(groupId);
 
-  if (!group) return []
+  if (!group) return [];
 
   return group.memberIds.map((memberId) => {
-    const account = getMockAccountById(memberId)
-    let name = account?.displayName || account?.name
+    const account = getMockAccountById(memberId);
+    let name = account?.displayName || account?.name;
 
     if (!name) {
-      faker.seed([...String(memberId)].map((character) => character.charCodeAt(0)))
-      name = faker.person.fullName()
+      faker.seed(
+        [...String(memberId)].map((character) => character.charCodeAt(0)),
+      );
+      name = faker.person.fullName();
     }
 
     return {
       id: memberId,
       name,
-      isAdmin: group.adminIds.includes(memberId)
-    }
-  })
+      isAdmin: group.adminIds.includes(memberId),
+    };
+  });
 }
 
 // returning users already belong to some groups
 export async function addMockMemberships(userId) {
-  const groups = await loadMockGroups()
+  const groups = await loadMockGroups();
 
-  if (groups.some((group) => group.memberIds.includes(userId))) return
+  if (groups.some((group) => group.memberIds.includes(userId))) return;
 
-  const generatedGroups = groups.slice(0, mockGroupCount)
+  const generatedGroups = groups.slice(0, mockGroupCount);
 
   for (const group of faker.helpers.arrayElements(generatedGroups, 3)) {
-    group.memberIds.push(userId)
+    group.memberIds.push(userId);
   }
 
-  saveMockGroups(groups)
+  saveMockGroups(groups);
 }

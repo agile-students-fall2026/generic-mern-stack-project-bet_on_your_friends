@@ -1,60 +1,61 @@
-import { useState } from 'react'
-import { useAuth } from '../context/auth'
-import { apiRequest } from '../services/api'
-import SecurityQuestions from './SecurityQuestions'
+import { useState } from "react";
+import { useAuth } from "../context/auth";
+import { apiRequest } from "../services/api";
+import SecurityQuestions from "./SecurityQuestions";
 import {
   emptySecurityQuestions,
-  validSecurityQuestions
-} from '../services/securityQuestions'
+  validSecurityQuestions,
+} from "../services/securityQuestions";
 
 const inputStyle =
-  'mt-2 w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-nyu-violet'
+  "mt-2 w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-nyu-violet";
 
 function SecurityQuestionSettings() {
-  const { user } = useAuth()
+  const { user } = useAuth();
 
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [securityQuestions, setSecurityQuestions] =
-    useState(emptySecurityQuestions)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [securityQuestions, setSecurityQuestions] = useState(
+    emptySecurityQuestions,
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   const formValid =
-    currentPassword !== '' &&
+    currentPassword !== "" &&
     validSecurityQuestions(securityQuestions) &&
-    !saving
+    !saving;
 
   async function handleSubmit(event) {
-    event.preventDefault()
+    event.preventDefault();
 
-    if (!formValid) return
+    if (!formValid) return;
 
-    setError('')
-    setMessage('')
-    setSaving(true)
+    setError("");
+    setMessage("");
+    setSaving(true);
 
     try {
       // verify current password before saving new security questions
       const result = await apiRequest(
         `/api/users/${user.id}/security-questions`,
         {
-          method: 'PATCH',
+          method: "PATCH",
           body: {
             currentPassword,
-            securityQuestions
-          }
-        }
-      )
+            securityQuestions,
+          },
+        },
+      );
 
       // don't keep passwords or answers on the screen
-      setCurrentPassword('')
-      setSecurityQuestions(emptySecurityQuestions())
-      setMessage(result.message)
+      setCurrentPassword("");
+      setSecurityQuestions(emptySecurityQuestions());
+      setMessage(result.message);
     } catch (problem) {
-      setError(problem.message)
+      setError(problem.message);
     } finally {
-      setSaving(false)
+      setSaving(false);
     }
   }
 
@@ -63,18 +64,15 @@ function SecurityQuestionSettings() {
       onSubmit={handleSubmit}
       className="mt-6 space-y-5 rounded-xl border border-gray-200 bg-white p-4"
     >
-      <h2 className="text-lg font-semibold">
-        Account Recovery
-      </h2>
+      <h2 className="text-lg font-semibold">Account Recovery</h2>
 
       <p className="text-sm text-gray-500">
-        Configure or change the security questions used to
-        recover your account if you forget your password.
+        Configure or change the security questions used to recover your account
+        if you forget your password.
       </p>
 
       <label className="block font-medium">
         Current Password
-
         <input
           type="password"
           placeholder="Enter your current password"
@@ -82,9 +80,7 @@ function SecurityQuestionSettings() {
           required
           className={inputStyle}
           value={currentPassword}
-          onChange={(event) =>
-            setCurrentPassword(event.target.value)
-          }
+          onChange={(event) => setCurrentPassword(event.target.value)}
         />
       </label>
 
@@ -111,10 +107,10 @@ function SecurityQuestionSettings() {
         disabled={!formValid}
         className="w-full rounded-lg bg-nyu-violet p-3 font-semibold text-white hover:bg-nyu-ultraviolet disabled:cursor-not-allowed disabled:bg-gray-300"
       >
-        {saving ? 'Saving...' : 'Save Security Questions'}
+        {saving ? "Saving..." : "Save Security Questions"}
       </button>
     </form>
-  )
+  );
 }
 
-export default SecurityQuestionSettings
+export default SecurityQuestionSettings;

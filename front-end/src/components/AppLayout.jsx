@@ -1,23 +1,23 @@
-import { Link, NavLink } from 'react-router-dom'
-import { useAuth } from '../context/auth'
+import { Link, NavLink } from "react-router-dom";
+import { useAuth } from "../context/auth";
 
 // bottom navigation share icon props
 const iconProps = {
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
   strokeWidth: 2,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-  className: 'h-6 w-6',
-  'aria-hidden': true
-}
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  className: "h-6 w-6",
+  "aria-hidden": true,
+};
 
 // bottom navigation tabs
 const navItems = [
   {
-    to: '/groups',
-    label: 'Groups',
+    to: "/groups",
+    label: "Groups",
     icon: (
       <svg {...iconProps}>
         <circle cx="9" cy="8" r="3" />
@@ -25,42 +25,42 @@ const navItems = [
         <circle cx="17" cy="9" r="2.5" />
         <path d="M16 14.5a5 5 0 0 1 5 5.5" />
       </svg>
-    )
+    ),
   },
   {
-    to: '/bets',
-    label: 'My Bets',
+    to: "/bets",
+    label: "My Bets",
     icon: (
       <svg {...iconProps}>
         <rect x="4" y="4" width="16" height="16" rx="3" />
         <path d="M8 9h8M8 13h8M8 17h5" />
       </svg>
-    )
+    ),
   },
   {
-    to: '/leaderboard',
-    label: 'Leaderboard',
+    to: "/leaderboard",
+    label: "Leaderboard",
     icon: (
       <svg {...iconProps}>
         <path d="M5 20v-8M12 20V5M19 20v-11" />
       </svg>
-    )
+    ),
   },
   {
-    to: '/profile',
-    label: 'Profile',
+    to: "/profile",
+    label: "Profile",
     icon: (
       <svg {...iconProps}>
         <circle cx="12" cy="8" r="4" />
         <path d="M4 21a8 8 0 0 1 16 0" />
       </svg>
-    )
-  }
-]
+    ),
+  },
+];
 
 // page layout after log in
 function AppLayout({ title, back, children }) {
-  const { user } = useAuth()
+  const { user } = useAuth();
 
   return (
     <div className="min-h-screen bg-[#f8f5fb]">
@@ -77,9 +77,7 @@ function AppLayout({ title, back, children }) {
           </div>
 
           {/* long titles get cut off with "..." instead of overlapping the coins */}
-          <h1 className="truncate text-center text-lg font-bold">
-            {title}
-          </h1>
+          <h1 className="truncate text-center text-lg font-bold">{title}</h1>
 
           {/* coin balance shown on every page */}
           <p className="justify-self-end rounded-full bg-nyu-lavender px-3 py-1 text-xs font-semibold whitespace-nowrap text-nyu-violet">
@@ -99,8 +97,8 @@ function AppLayout({ title, back, children }) {
                 className={({ isActive }) =>
                   `flex flex-col items-center gap-1 py-3 text-xs ${
                     isActive
-                      ? 'font-semibold text-nyu-violet'
-                      : 'text-gray-500 hover:text-nyu-violet'
+                      ? "font-semibold text-nyu-violet"
+                      : "text-gray-500 hover:text-nyu-violet"
                   }`
                 }
               >
@@ -112,7 +110,7 @@ function AppLayout({ title, back, children }) {
         </ul>
       </nav>
     </div>
-  )
+  );
 }
 
-export default AppLayout
+export default AppLayout;

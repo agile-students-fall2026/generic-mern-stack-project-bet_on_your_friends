@@ -1,19 +1,19 @@
-import { getBetResult } from '../services/predictions'
+import { getBetResult } from "../services/predictions";
 
 // shared result badge for predictions and My Bets
 function BetResult({ prediction, userId }) {
-  const result = getBetResult(prediction, userId)
-  let change = ''
+  const result = getBetResult(prediction, userId);
+  let change = "";
 
   // pending bets and predictions you didn't bet on have no coin result
   if (result.net !== null) {
-    let sign = ''
+    let sign = "";
 
     if (result.net > 0) {
-      sign = '+'
+      sign = "+";
     }
 
-    change = ` ${sign}${result.net} coins`
+    change = ` ${sign}${result.net} coins`;
   }
 
   return (
@@ -21,7 +21,7 @@ function BetResult({ prediction, userId }) {
       {result.label}
       {change}
     </span>
-  )
+  );
 }
 
-export default BetResult
+export default BetResult;
