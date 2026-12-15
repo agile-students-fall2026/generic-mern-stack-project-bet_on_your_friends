@@ -2,6 +2,11 @@
 const express = require("express") // CommonJS import style!
 const app = express() // instantiate an Express object
 
+// trust nginx reverse proxy when deployed through docker
+if (process.env.TRUST_PROXY === '1') {
+  app.set('trust proxy', 1)
+}
+
 // routers that hold each group of api routes
 const authRouter = require('./routes/auth')
 const usersRouter = require('./routes/users')
