@@ -134,6 +134,20 @@ function requireOwnAccount(req, res, next) {
   next();
 }
 
+// my account -> GET /api/users/:userId
+// sends back logged-in user with their latest coin balance
+router.get("/:userId", requireAuth, (req, res) => {
+  // userId in the URL must be the logged-in user
+  if (req.params.userId !== req.user.id) {
+    return res
+      .status(403)
+      .json({ error: "You can only view your own account." });
+  }
+
+  // requireAuth already loaded the latest user from MongoDB
+  res.json(req.user.toPublicUser());
+});
+
 // profile settings -> PATCH /api/users/:userId with { displayName } and/or { photoUrl }
 // sends back updated user without their password
 router.patch(

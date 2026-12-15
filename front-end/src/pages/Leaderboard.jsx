@@ -48,7 +48,7 @@ function Leaderboard() {
     return () => {
       active = false
     }
-  }, [selected, user])
+  }, [selected, user.id])
   function handleGroupChange(event) {
     setParams({ group: event.target.value })
   }

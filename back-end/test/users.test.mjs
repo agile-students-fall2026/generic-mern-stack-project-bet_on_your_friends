@@ -1,4 +1,4 @@
-// tests for the profile settings and change password routes
+// tests for the account, profile settings, change password, and my bets routes
 import "dotenv/config";
 import { use, expect } from "chai";
 import { default as chaiHttp, request } from "chai-http";
@@ -85,13 +85,13 @@ describe("User account routes", function () {
     mayaPhotoUrl = await createImage(maya);
   });
 
-  // undo Maya's profile and password changes in one update -> ensures one test doesn't affect another test
+  // undo Maya's profile, password, and balance changes in one update -> ensures one test doesn't affect another test
   afterEach(async () => {
     if (maya && mongoose.connection.readyState === 1) {
       await User.updateOne(
         { _id: maya._id },
         {
-          $set: { password: maya.password },
+          $set: { password: maya.password, coinBalance: maya.coinBalance },
           $unset: { displayName: "", photoUrl: "" },
         },
       );
@@ -122,6 +122,48 @@ describe("User account routes", function () {
     } else {
       process.env.JWT_EXP_DAYS = originalJWTExpDays;
     }
+  });
+
+  describe("GET /api/users/:userId", () => {
+    it("returns the latest coin balance after a payout", async () => {
+      // arrange -> Maya has 975 coins after placing a 25-coin bet
+      await User.updateOne({ _id: maya._id }, { coinBalance: 975 });
+      const before = await requestAs(maya, "get", `/api/users/${maya.id}`);
+
+      // act -> she is paid 25 coins, then her account is loaded again
+      await User.updateOne({ _id: maya._id }, { $inc: { coinBalance: 25 } });
+      const after = await requestAs(maya, "get", `/api/users/${maya.id}`);
+
+      // assert -> balance comes from MongoDB without logging in again
+      expect(before).to.have.status(200);
+      expect(before.body.coinBalance).to.equal(975);
+      expect(after).to.have.status(200);
+      expect(after.body).to.include({ id: maya.id, coinBalance: 1000 });
+      expect(after.body).to.not.have.property("password");
+    });
+
+    it("returns a 401 error without a token", async () => {
+      // arrange -> no token
+
+      // act -> try to load Maya's account
+      const res = await request.execute(app).get(`/api/users/${maya.id}`);
+
+      // assert -> rejected because the user isn't logged in
+      expect(res).to.have.status(401);
+      expect(res.body.tokenRejected).to.equal(true);
+    });
+
+    it("returns a 403 error when loading another user's account", async () => {
+      // arrange -> Jordan is logged in
+
+      // act -> Jordan tries to load Maya's account
+      const res = await requestAs(jordan, "get", `/api/users/${maya.id}`);
+
+      // assert -> only your own account can be viewed
+      expect(res).to.have.status(403);
+      expect(res.body.error).to.equal("You can only view your own account.");
+      expect(res.body).to.not.have.property("coinBalance");
+    });
   });
 
   describe("PATCH /api/users/:userId/password", () => {
