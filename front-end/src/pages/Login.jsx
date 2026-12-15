@@ -60,30 +60,21 @@ function Login() {
   return (
     <main className="min-h-screen bg-[#f8f5fb] px-4 py-8">
       <div className="mx-auto max-w-md px-4 py-6">
-
         {/* app name, title, and welcome message */}
         <p className="font-semibold text-nyu-violet">Bet on Your Friends</p>
 
-        <h1 className="mt-6 text-3xl font-bold text-nyu-violet">
-          Log In
-        </h1>
+        <h1 className="mt-6 text-3xl font-bold text-nyu-violet">Log In</h1>
 
         {location.state?.passwordReset && (
-          <p
-            className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700"
-            role="status"
-          >
-          Password reset successfully. Log in using your new password.
-        </p>
-      )}
+          <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700" role="status">
+            Password reset successfully. Log in using your new password.
+          </p>
+        )}
 
-        <p className="mt-2 text-gray-500">
-          Welcome back! Your groups are waiting.
-        </p>
+        <p className="mt-2 text-gray-500">Welcome back! Your groups are waiting.</p>
 
         {/* email and password log in */}
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-
           <label className="block font-medium">
             Email
             <input
@@ -98,7 +89,6 @@ function Login() {
                 setLoginError('')
               }}
             />
-
             {/* show email error once typing begins */}
             {email && !emailValid && (
               <span className="mt-1 block text-sm text-red-600" role="alert">
@@ -124,10 +114,7 @@ function Login() {
           </label>
 
           <p className="text-right text-sm">
-            <Link
-            to="/forgot-password"
-            className="font-semibold text-nyu-violet"
-            >
+            <Link to="/forgot-password" className="font-semibold text-nyu-violet">
               Forgot Password?
             </Link>
           </p>

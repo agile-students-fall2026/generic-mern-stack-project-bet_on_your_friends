@@ -51,28 +51,20 @@ function InviteFriends() {
   const isMember = group?.memberIds.includes(user.id)
 
   // check if user can invite
-  const canInvite =
-    isMember &&
-    (group.whoCanInvite === 'all' || group.adminIds.includes(user.id))
+  const canInvite = isMember && (group.whoCanInvite === 'all' || group.adminIds.includes(user.id))
 
   // check if group has reached member limit
   const groupFull = group ? isGroupFull(group) : false
 
   // current member count
   const memberCount = group
-    ? `${group.memberIds.length}${
-        group.memberLimit != null ? `/${group.memberLimit}` : ''
-      } ${
-        group.memberIds.length === 1 && group.memberLimit == null
-          ? 'member'
-          : 'members'
+    ? `${group.memberIds.length}${group.memberLimit != null ? `/${group.memberLimit}` : ''} ${
+        group.memberIds.length === 1 && group.memberLimit == null ? 'member' : 'members'
       }`
     : ''
 
   // link to join group
-  const inviteLink = group
-    ? `${window.location.origin}/join/${group.inviteCode}`
-    : ''
+  const inviteLink = group ? `${window.location.origin}/join/${group.inviteCode}` : ''
 
   // run upon copying invite link
   async function handleCopy() {
@@ -98,9 +90,7 @@ function InviteFriends() {
 
       {/* group not found or user not in group */}
       {!loading && !loadError && !isMember && (
-        <p className="mt-4 text-gray-500">
-          This group could not be found.
-        </p>
+        <p className="mt-4 text-gray-500">This group could not be found.</p>
       )}
 
       {/* admins only message for others */}
@@ -162,9 +152,7 @@ function InviteFriends() {
             </button>
           </div>
 
-          <p className="mt-2 text-sm text-gray-500">
-            Anyone with this link can join.
-          </p>
+          <p className="mt-2 text-sm text-gray-500">Anyone with this link can join.</p>
         </>
       )}
 
