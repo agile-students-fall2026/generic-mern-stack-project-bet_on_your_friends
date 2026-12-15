@@ -34,7 +34,7 @@ function MyBets() {
     return () => {
       buffer = true
     }
-  }, [user])
+  }, [user.id])
 
   // pending means a final outcome hasn't been chosen yet
   const filteredRows = rows.filter((row) => {
@@ -90,9 +90,7 @@ function MyBets() {
               key={prediction.id}
               className="space-y-3 rounded-xl border border-gray-200 bg-white p-4"
             >
-              <p className="text-sm text-gray-500">
-                {group ? group.name : 'Former group'}
-              </p>
+              <p className="text-sm text-gray-500">{group ? group.name : 'Former group'}</p>
 
               <h2 className="text-lg font-bold">{prediction.question}</h2>
 
@@ -101,19 +99,12 @@ function MyBets() {
               </p>
 
               <p className="text-sm text-gray-500">
-                {bet.placedAt
-                  ? new Date(bet.placedAt).toLocaleString()
-                  : 'Bet date not recorded'}
+                {bet.placedAt ? new Date(bet.placedAt).toLocaleString() : 'Bet date not recorded'}
               </p>
 
-              {prediction.result && (
-                <p>Final outcome: {prediction.result}</p>
-              )}
+              {prediction.result && <p>Final outcome: {prediction.result}</p>}
 
-              <BetResult
-                prediction={{ ...prediction, bets: [bet] }}
-                userId={user.id}
-              />
+              <BetResult prediction={{ ...prediction, bets: [bet] }} userId={user.id} />
 
               {/* Return to My Bets after viewing the prediction */}
               {canOpen ? (
@@ -124,9 +115,7 @@ function MyBets() {
                   View prediction
                 </Link>
               ) : (
-                <p className="text-sm text-gray-500">
-                  You are no longer in this group.
-                </p>
+                <p className="text-sm text-gray-500">You are no longer in this group.</p>
               )}
             </li>
           )

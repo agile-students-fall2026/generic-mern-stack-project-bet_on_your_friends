@@ -53,11 +53,7 @@ function AuthProvider({ children }) {
     return () => window.removeEventListener(sessionEndedEvent, handleSessionEnded)
   }, [])
 
-  return (
-    <AuthContext.Provider value={{ user, logIn, logOut }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={{ user, logIn, logOut }}>{children}</AuthContext.Provider>
 }
 
 export default AuthProvider

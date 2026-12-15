@@ -24,9 +24,7 @@ function MyGroups() {
   const [loadError, setLoadError] = useState('')
 
   // welcome banner is only shown right after creating an account
-  const [showWelcome, setShowWelcome] = useState(
-    Boolean(location.state?.signupCompleted)
-  )
+  const [showWelcome, setShowWelcome] = useState(Boolean(location.state?.signupCompleted))
 
   // shown after joining a group from invite or leaving a group
   const [toastMessage, setToastMessage] = useState(
@@ -89,13 +87,10 @@ function MyGroups() {
 
   return (
     <AppLayout title="My Groups">
-
       {showWelcome && (
         <section className="mb-6 rounded-xl bg-nyu-violet p-5 text-white shadow-sm">
           <div className="flex items-start justify-between gap-4">
-            <h2 className="text-xl font-bold">
-              Welcome, {getDisplayName(user).split(' ')[0]}!
-            </h2>
+            <h2 className="text-xl font-bold">Welcome, {getDisplayName(user).split(' ')[0]}!</h2>
 
             <button
               type="button"
@@ -144,8 +139,13 @@ function MyGroups() {
               className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-nyu-violet"
             >
               <img
-                src={group.photoUrl || `https://picsum.photos/seed/${group.photoSeed || group.id}/96/96`}
-                onError={showFallbackPhoto(`https://picsum.photos/seed/${group.photoSeed || group.id}/96/96`)}
+                src={
+                  group.photoUrl ||
+                  `https://picsum.photos/seed/${group.photoSeed || group.id}/96/96`
+                }
+                onError={showFallbackPhoto(
+                  `https://picsum.photos/seed/${group.photoSeed || group.id}/96/96`
+                )}
                 alt=""
                 className="h-14 w-14 shrink-0 rounded-lg bg-nyu-lavender object-cover"
               />
@@ -153,8 +153,7 @@ function MyGroups() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-lg font-bold">{group.name}</p>
                 <p className="text-sm text-gray-500">
-                  {group.memberIds.length}{' '}
-                  {group.memberIds.length === 1 ? 'member' : 'members'} ·{' '}
+                  {group.memberIds.length} {group.memberIds.length === 1 ? 'member' : 'members'} ·{' '}
                   {group.openPredictions} open{' '}
                   {group.openPredictions === 1 ? 'prediction' : 'predictions'}
                 </p>
@@ -193,9 +192,7 @@ function MyGroups() {
           </label>
 
           {invite && !inviteValid && (
-            <p className="mt-1 text-sm text-red-600">
-              Invite codes are 6 letters and numbers.
-            </p>
+            <p className="mt-1 text-sm text-red-600">Invite codes are 6 letters and numbers.</p>
           )}
 
           <div className="mt-4 flex gap-3">

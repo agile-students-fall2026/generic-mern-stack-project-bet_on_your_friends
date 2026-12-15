@@ -24,9 +24,7 @@ function optionStyle(selected) {
 
 // above character count styling -> red text
 function countStyle(hasError) {
-  return `mt-1 block text-right text-xs font-normal ${
-    hasError ? 'text-red-600' : 'text-gray-500'
-  }`
+  return `mt-1 block text-right text-xs font-normal ${hasError ? 'text-red-600' : 'text-gray-500'}`
 }
 
 // group name and description character limits
@@ -96,8 +94,7 @@ function CreateGroup() {
 
   const showMemberLimitRangeError = !memberLimitEmpty && !memberLimitInRange
 
-  const formValid =
-    nameValid && !descriptionTooLong && memberLimitValid && !submitting
+  const formValid = nameValid && !descriptionTooLong && memberLimitValid && !submitting
 
   // popup notification timeout
   useEffect(() => {
@@ -164,9 +161,7 @@ function CreateGroup() {
     <AppLayout title="My Groups" back="/groups">
       <h2 className="text-3xl font-bold text-nyu-violet">Create group</h2>
 
-      <p className="mt-2 text-gray-500">
-        A private betting group for your friends.
-      </p>
+      <p className="mt-2 text-gray-500">A private betting group for your friends.</p>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         {/* group picture display and change */}
@@ -219,18 +214,15 @@ function CreateGroup() {
             }}
             onBlur={() => setNameTouched(true)}
           />
-
           {/* character count for name */}
           <span className={countStyle(nameTooLong)}>
             {name.length}/{maxNameLength}
           </span>
-
           {showNameEmptyError && (
             <span className="mt-1 block text-sm text-red-600" role="alert">
               Enter a group name.
             </span>
           )}
-
           {nameTooLong && (
             <span className="mt-1 block text-sm text-red-600" role="alert">
               Group name must be {maxNameLength} characters or less.
@@ -248,13 +240,10 @@ function CreateGroup() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-
-
           {/* character count for description */}
           <span className={countStyle(descriptionTooLong)}>
             {description.length}/{maxDescriptionLength}
           </span>
-
           {descriptionTooLong && (
             <span className="mt-1 block text-sm text-red-600" role="alert">
               Description must be {maxDescriptionLength} characters or less.
@@ -269,9 +258,7 @@ function CreateGroup() {
             inputMode="numeric"
             placeholder="10"
             aria-invalid={showMemberLimitEmptyError || showMemberLimitRangeError}
-            className={inputStyle(
-              showMemberLimitEmptyError || showMemberLimitRangeError
-            )}
+            className={inputStyle(showMemberLimitEmptyError || showMemberLimitRangeError)}
             value={memberLimit}
             onChange={(e) => {
               setMemberLimit(e.target.value.trim())
@@ -279,17 +266,14 @@ function CreateGroup() {
             }}
             onBlur={() => setMemberLimitTouched(true)}
           />
-
           {showMemberLimitEmptyError && (
             <span className="mt-1 block text-sm text-red-600" role="alert">
               Enter a member limit.
             </span>
           )}
-
           {showMemberLimitRangeError && (
             <span className="mt-1 block text-sm text-red-600" role="alert">
-              Member limit is from {minMember} to{' '}
-              {maxMember}.
+              Member limit is from {minMember} to {maxMember}.
             </span>
           )}
         </label>

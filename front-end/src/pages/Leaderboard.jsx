@@ -14,12 +14,12 @@ function Leaderboard() {
   // Reload rankings when the selected group or user changes.
 
   const [today] = useState(() =>
-  new Date().toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  })
-)
+    new Date().toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    })
+  )
 
   useEffect(() => {
     let active = true
@@ -48,7 +48,7 @@ function Leaderboard() {
     return () => {
       active = false
     }
-  }, [selected, user])
+  }, [selected, user.id])
   function handleGroupChange(event) {
     setParams({ group: event.target.value })
   }
@@ -77,7 +77,7 @@ function Leaderboard() {
   }
 
   return (
-        <AppLayout title="Leaderboard">
+    <AppLayout title="Leaderboard">
       {selectedGroup && (
         <label className="block font-semibold">
           Group
@@ -105,11 +105,11 @@ function Leaderboard() {
         <>
           <p className="mt-4 text-sm text-gray-500">
             {data.members.length} members · {today}
-            </p>
-            <p className="mt-3 text-sm text-gray-500">
-              Ranked by available virtual coins, highest first. Stakes in open
-              bets are not available coins.
-              </p>
+          </p>
+          <p className="mt-3 text-sm text-gray-500">
+            Ranked by available virtual coins, highest first. Stakes in open bets are not available
+            coins.
+          </p>
           <ol className="mt-4 space-y-3">
             {/* put member's name + their coin balance as one slot in the leaderboard */}
             {/* ranked from highest coin to least amount */}
@@ -118,9 +118,7 @@ function Leaderboard() {
 
               // Equal balances share a rank based on the full member list.
               const rank =
-                data.members.findIndex(
-                  (item) => item.coinBalance === member.coinBalance
-                ) + 1
+                data.members.findIndex((item) => item.coinBalance === member.coinBalance) + 1
               return (
                 <li
                   key={member.id}
