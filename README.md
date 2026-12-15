@@ -2,6 +2,8 @@
 
 A web app where friends make predictions about things happening in each other's lives using fake money. For example, "Will Alex get an internship by November?" or "Will Sam go to the gym 10 times this month?" The app keeps track of these predictions so everyone can see who was actually right.
 
+Interested? You and your friends can start playing on http://167.99.121.70/ today!
+
 ## Product Vision
 
 For students and friend groups who enjoy making predictions about each other's lives, Bet on Your Friends is a web application that allows users to create private groups, make predictions, and place bets using virtual coins. Unlike traditional betting platforms, our app focuses on friendly competition without involving real money.
