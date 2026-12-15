@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import Toast from '../components/Toast'
@@ -17,6 +17,9 @@ function InviteFriends() {
 
   // notification after copying link on the page
   const [toastMessage, setToastMessage] = useState('')
+
+  // invite link input to copy from when clipboard API is unavailable
+  const inviteLinkRef = useRef(null)
 
   // load group user is inviting another user to
   useEffect(() => {
@@ -77,7 +80,15 @@ function InviteFriends() {
   // run upon copying invite link
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(inviteLink)
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(inviteLink)
+      } else {
+        // copy selected link on HTTP
+        inviteLinkRef.current.select()
+
+        if (!document.execCommand('copy')) throw new Error('Copy failed')
+      }
+
       setToastMessage('Link copied to clipboard.')
     } catch {
       setToastMessage('Unable to copy the link. Please try again.')
@@ -145,6 +156,7 @@ function InviteFriends() {
 
           <div className="mt-2 flex gap-3">
             <input
+              ref={inviteLinkRef}
               id="invite-link"
               type="text"
               readOnly
