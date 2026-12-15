@@ -188,6 +188,16 @@ npm run lint
 
 If you made your changes correctly, running all of these commands should result in 0 errors (hopefully...)
 
+## Deployment
+
+Our application is deployed on DigitalOcean using Docker + Docker Compose
+
+**App Link:** [http://167.99.121.70](http://167.99.121.70)
+
+### Deploying Updates
+
+Our app uses Continuous Integration + Continuous Deployment (CI/CD). Just make sure all checks pass before your PR is merged into master. Once CI passes on master, the app will automatically deploy with your new changes!
+
 ## Communication
 
 Our team uses the course-designated communication platform (Discord) for project discussions, progress updates, and blockers. Zoom will be used for virtual meetings, if we need to have any.
