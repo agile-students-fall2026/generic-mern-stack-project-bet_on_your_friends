@@ -34,7 +34,7 @@ function MyBets() {
     return () => {
       buffer = true
     }
-  }, [user])
+  }, [user.id])
 
   // pending means a final outcome hasn't been chosen yet
   const filteredRows = rows.filter((row) => {

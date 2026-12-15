@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/auth";
+import { apiRequest } from "../services/api";
 
 // bottom navigation share icon props
 const iconProps = {
@@ -60,7 +62,28 @@ const navItems = [
 
 // page layout after log in
 function AppLayout({ title, back, children }) {
-  const { user } = useAuth();
+  const { user, logIn } = useAuth();
+
+  // load latest coin balance when a page opens
+  // payouts can change it while the user is logged in
+  useEffect(() => {
+    let buffer = false;
+
+    apiRequest(`/api/users/${user.id}`)
+      .then(({ coinBalance }) => {
+        // only save user if their balance changed
+        if (!buffer && coinBalance !== user.coinBalance) {
+          logIn({ ...user, coinBalance });
+        }
+      })
+      .catch(() => {
+        // keep showing the saved balance if it can't be refreshed
+      });
+
+    return () => {
+      buffer = true;
+    };
+  }, [user, logIn]);
 
   return (
     <div className="min-h-screen bg-[#f8f5fb]">
