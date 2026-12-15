@@ -52,8 +52,7 @@ function Profile() {
   const [toastMessage, setToastMessage] = useState('')
 
   // fall back to the prior photo if unchanged
-  const photoUrl =
-    user.photoUrl || `https://picsum.photos/seed/user-${user.id}/192/192`
+  const photoUrl = user.photoUrl || `https://picsum.photos/seed/user-${user.id}/192/192`
 
   // name too short or long check
   const displayNameTooShort = displayName.replace(/\s/g, '').length < 3
@@ -68,15 +67,11 @@ function Profile() {
 
   // check new password rules and that both fields match
   const newPasswordValid = isValidPassword(newPassword)
-  const passwordsMatch =
-    confirmPassword !== '' && newPassword === confirmPassword
+  const passwordsMatch = confirmPassword !== '' && newPassword === confirmPassword
 
   // allow submitting once every password field is valid
   const passwordFormValid =
-    currentPassword !== '' &&
-    newPasswordValid &&
-    passwordsMatch &&
-    !changingPassword
+    currentPassword !== '' && newPasswordValid && passwordsMatch && !changingPassword
 
   // popup notification timeout
   useEffect(() => {
@@ -186,7 +181,6 @@ function Profile() {
 
   return (
     <AppLayout title="Profile">
-
       {/* profile picture display and change, name, and email display */}
       <section className="flex flex-col items-center text-center">
         <img
@@ -242,7 +236,6 @@ function Profile() {
               setSaveError('')
             }}
           />
-
           {/* character count for name input, red error when above the limit */}
           <span
             className={`mt-1 block text-right text-xs font-normal ${
@@ -318,7 +311,6 @@ function Profile() {
               setPasswordError('')
             }}
           />
-
           {/* same password rules as Create Account */}
           <span className="mt-1 block text-xs font-normal text-gray-500">
             Between 8-64 characters, one uppercase, one lowercase, and one number.

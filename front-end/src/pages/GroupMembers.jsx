@@ -179,8 +179,12 @@ function GroupMembers() {
         <>
           {/* group picture display */}
           <img
-            src={group.photoUrl || `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`}
-            onError={showFallbackPhoto(`https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`)}
+            src={
+              group.photoUrl || `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`
+            }
+            onError={showFallbackPhoto(
+              `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`
+            )}
             alt=""
             className="h-32 w-full rounded-xl bg-nyu-lavender object-cover shadow-sm"
           />
@@ -210,9 +214,7 @@ function GroupMembers() {
             </p>
           )}
 
-          <h2 className="mt-6 text-2xl font-bold">
-            Group members · {members.length}
-          </h2>
+          <h2 className="mt-6 text-2xl font-bold">Group members · {members.length}</h2>
 
           {/* member list with the user first */}
           <ul className="mt-4 space-y-3">
@@ -225,11 +227,10 @@ function GroupMembers() {
                   className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
                 >
                   <img
-                    src={
-                      member.photoUrl ||
+                    src={member.photoUrl || `https://picsum.photos/seed/user-${member.id}/96/96`}
+                    onError={showFallbackPhoto(
                       `https://picsum.photos/seed/user-${member.id}/96/96`
-                    }
-                    onError={showFallbackPhoto(`https://picsum.photos/seed/user-${member.id}/96/96`)}
+                    )}
                     alt=""
                     className="h-10 w-10 shrink-0 rounded-full bg-nyu-lavender object-cover"
                   />

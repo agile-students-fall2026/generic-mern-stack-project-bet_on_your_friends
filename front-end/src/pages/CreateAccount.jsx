@@ -3,10 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/auth'
 import { apiRequest } from '../services/api'
 import SecurityQuestions from '../components/SecurityQuestions'
-import {
-  emptySecurityQuestions,
-  validSecurityQuestions
-} from '../services/securityQuestions'
+import { emptySecurityQuestions, validSecurityQuestions } from '../services/securityQuestions'
 
 // form input stlying -> rounded boxes
 const inputStyle =
@@ -14,7 +11,6 @@ const inputStyle =
 
 // check whether the user is at least 21 years old or not
 function isOldEnough(dateOfBirth) {
-
   const [year, month, day] = dateOfBirth.split('-').map(Number)
   const birthDate = new Date(dateOfBirth + 'T00:00:00')
   const today = new Date()
@@ -38,13 +34,10 @@ function isOldEnough(dateOfBirth) {
 
   let age = today.getFullYear() - year
 
-  // subtract one if the user has not had their birthday this year 
-  // e.g. if today is 11/01/2026 and user puts DOB as 11/02/2009, 
+  // subtract one if the user has not had their birthday this year
+  // e.g. if today is 11/01/2026 and user puts DOB as 11/02/2009,
   // their age will be 16, even though they'd be turning 17 the following day
-  if (
-    today.getMonth() + 1 < month ||
-    (today.getMonth() + 1 === month && today.getDate() < day)
-  ) {
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) {
     age--
   }
 
@@ -65,9 +58,8 @@ function CreateAccount() {
   const [submitting, setSubmitting] = useState(false)
   const [securityQuestions, setSecurityQuestions] = useState(emptySecurityQuestions)
 
-
   // name must be 3-30 characters, not counting spaces
-  const nameMinValid = name.replace(/\s/g, '').length >= 3 
+  const nameMinValid = name.replace(/\s/g, '').length >= 3
   const nameMaxValid = name.replace(/\s/g, '').length <= 30
 
   // check user's age
@@ -84,8 +76,7 @@ function CreateAccount() {
     new TextEncoder().encode(password).length <= 72
 
   // check whether both passwords match
-  const passwordsMatch =
-    confirmPassword !== '' && password === confirmPassword
+  const passwordsMatch = confirmPassword !== '' && password === confirmPassword
 
   // check if email has a valid format
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
@@ -101,17 +92,16 @@ function CreateAccount() {
     validSecurityQuestions(securityQuestions) &&
     !submitting
 
+  // runs when the user submits the form
+  async function handleSubmit(event) {
+    event.preventDefault()
 
-// runs when the user submits the form
-async function handleSubmit(event) {
-  event.preventDefault()
+    if (!formValid) return
 
-  if (!formValid) return
+    setEmailError('')
+    setSubmitting(true)
 
-  setEmailError('')
-  setSubmitting(true)
-
-  try {
+    try {
       // send new account information to back-end
       // back-end is responsible for verifying that all fields are valid
       const user = await apiRequest('/api/auth/signup', {
@@ -132,7 +122,7 @@ async function handleSubmit(event) {
 
       // redirect to My Groups after successful registration
       navigate('/groups', {
-        state: { signupCompleted: true, user: user },
+        state: { signupCompleted: true, user: user }
       })
     } catch (error) {
       // display an error if registration fails
@@ -147,18 +137,12 @@ async function handleSubmit(event) {
   return (
     <main className="min-h-screen bg-[#f8f5fb] px-4 py-8">
       <div className="mx-auto max-w-md px-4 py-6">
+        <h1 className="text-3xl font-bold text-nyu-violet">Create Account</h1>
 
-        <h1 className="text-3xl font-bold text-nyu-violet">
-          Create Account
-        </h1>
-
-        <p className="mt-2 text-gray-500">
-          Join your friends and start making predictions.
-        </p>
+        <p className="mt-2 text-gray-500">Join your friends and start making predictions.</p>
 
         {/* create account form */}
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-
           {/* Full Name */}
           <label className="block font-medium">
             Full Name
@@ -171,23 +155,14 @@ async function handleSubmit(event) {
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-
-            <p className="mt-1 text-xs text-gray-500">
-              Between 3-30 characters.
-            </p>
-
+            <p className="mt-1 text-xs text-gray-500">Between 3-30 characters.</p>
             {/* error if name is too short */}
             {name && !nameMinValid && (
-              <p className="mt-1 text-sm text-red-600">
-                Please enter your full name.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Please enter your full name.</p>
             )}
-
             {/* error if name is too long */}
             {name && !nameMaxValid && (
-              <p className="mt-1 text-sm text-red-600">
-                Please enter your full name.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Please enter your full name.</p>
             )}
           </label>
 
@@ -206,14 +181,12 @@ async function handleSubmit(event) {
                 setEmailError('')
               }}
             />
-
             {/* error if email format is invalid */}
             {email && !emailValid && (
               <span className="mt-1 block text-sm text-red-600" role="alert">
                 Please enter a valid email address.
               </span>
             )}
-
             {/* error if registration fails */}
             {emailError && (
               <span className="mt-1 block text-sm text-red-600" role="alert">
@@ -233,12 +206,9 @@ async function handleSubmit(event) {
               value={dateOfBirth}
               onChange={(e) => setDateOfBirth(e.target.value)}
             />
-
             {/* Show an error if the user is under 21 */}
             {dateOfBirth && !oldEnough && (
-              <p className="mt-1 text-sm text-red-600">
-                You must be at least 21 years old.
-              </p>
+              <p className="mt-1 text-sm text-red-600">You must be at least 21 years old.</p>
             )}
           </label>
 
@@ -254,16 +224,12 @@ async function handleSubmit(event) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-
             <p className="mt-1 text-xs text-gray-500">
               Between 8-64 characters, one uppercase, one lowercase, and one number.
             </p>
-
             {/* Show an error if the password is invalid */}
             {password && !passwordValid && (
-              <p className="mt-1 text-sm text-red-600">
-                Password does not meet the requirements.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Password does not meet the requirements.</p>
             )}
           </label>
 
@@ -279,19 +245,16 @@ async function handleSubmit(event) {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
             />
-
             {/* error if passwords don't match */}
             {confirmPassword && !passwordsMatch && (
-              <p className="mt-1 text-sm text-red-600">
-                Passwords do not match.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Passwords do not match.</p>
             )}
           </label>
 
           <SecurityQuestions
-          questions={securityQuestions}
-          setQuestions={setSecurityQuestions}
-          settingUp
+            questions={securityQuestions}
+            setQuestions={setSecurityQuestions}
+            settingUp
           />
 
           {/* button disabled until all fields are valid */}
