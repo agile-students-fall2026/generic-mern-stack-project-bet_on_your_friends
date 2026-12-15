@@ -1,0 +1,21 @@
+services:
+  front-end:
+    build: ./front-end
+    image: bet-on-your-friends-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - back-end
+    restart: unless-stopped
+
+  back-end:
+    build: ./back-end
+    image: bet-on-your-friends-backend
+    env_file:
+      - ./back-end/.env
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY: "1"
+    expose:
+      - "3000"
+    restart: unless-stopped
