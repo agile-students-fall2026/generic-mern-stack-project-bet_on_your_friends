@@ -1,0 +1,76 @@
+name: Deploy to DigitalOcean
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [master]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: digitalocean-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Update the Docker Compose app
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_HOST:?Set the DEPLOY_HOST variable}"
+          : "${DEPLOY_USER:?Set the DEPLOY_USER variable}"
+          : "${DEPLOY_PATH:?Set the DEPLOY_PATH variable}"
+          : "${DEPLOY_SSH_KEY:?Set the DEPLOY_SSH_KEY secret}"
+          : "${DEPLOY_KNOWN_HOSTS:?Set the DEPLOY_KNOWN_HOSTS secret}"
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          printf -v remote_command 'bash -s -- %q %q' "$DEPLOY_PATH" "$DEPLOY_SHA"
+          ssh -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" -l "$DEPLOY_USER" -- "$DEPLOY_HOST" "$remote_command" <<'REMOTE'
+          set -euo pipefail
+          cd -- "$1"
+          tested_commit=$2
+
+          # A newer push may have landed while CI was running.
+          git fetch --no-tags origin master
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$tested_commit" ]]; then
+            echo "Skipping deployment because master has moved past this CI run."
+            exit 0
+          fi
+
+          changes=$(git status --porcelain)
+          if [[ -n "$changes" ]]; then
+            echo "The droplet checkout has local changes. Clean it up before deploying." >&2
+            exit 1
+          fi
+
+          git switch master
+          git merge --ff-only "$tested_commit"
+          if [[ "$(git rev-parse HEAD)" != "$tested_commit" ]]; then
+            echo "The droplet checkout does not match the commit that passed CI." >&2
+            exit 1
+          fi
+
+          docker compose up -d --build --wait --wait-timeout 90
+          REMOTE
