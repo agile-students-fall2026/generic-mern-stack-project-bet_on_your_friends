@@ -3,9 +3,14 @@ services:
     build: ./front-end
     image: bet-on-your-friends-frontend
     ports:
-      - "80:80"
+      - '80:80'
     depends_on:
       - back-end
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
+      interval: 10s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   back-end:
@@ -15,7 +20,20 @@ services:
       - ./back-end/.env
     environment:
       NODE_ENV: production
-      TRUST_PROXY: "1"
+      TRUST_PROXY: '1'
     expose:
-      - "3000"
+      - '3000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/api/health')
+            .then((response) => { if (!response.ok) process.exitCode = 1 })
+            .catch(() => { process.exitCode = 1 })
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
