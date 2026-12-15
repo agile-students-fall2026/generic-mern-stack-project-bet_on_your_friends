@@ -1,46 +1,46 @@
-import { useState } from 'react'
-import { getDisplayName, useAuth } from '../context/auth'
-import { addComment } from '../services/predictions'
+import { useState } from "react";
+import { getDisplayName, useAuth } from "../context/auth";
+import { addComment } from "../services/predictions";
 
 // comment length limits
-const minCommentLength = 1
-const maxCommentLength = 500
+const minCommentLength = 1;
+const maxCommentLength = 500;
 
 // shows a prediction's comments and lets members post a reply
 function PredictionComments({ data, prediction, onUpdate }) {
-  const { user } = useAuth()
-  const [draft, setDraft] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState('')
-  const comments = prediction.comments || []
-  const tooShort = draft.trim().length < minCommentLength
-  const tooLong = draft.length > maxCommentLength
-  const canSend = !tooShort && !tooLong && !sending
+  const { user } = useAuth();
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const comments = prediction.comments || [];
+  const tooShort = draft.trim().length < minCommentLength;
+  const tooLong = draft.length > maxCommentLength;
+  const canSend = !tooShort && !tooLong && !sending;
 
   function handleCancel() {
-    setDraft('')
-    setError('')
-    setEditing(false)
+    setDraft("");
+    setError("");
+    setEditing(false);
   }
 
   async function handleSend(event) {
-    event.preventDefault()
-    if (!canSend) return
+    event.preventDefault();
+    if (!canSend) return;
 
-    setSending(true)
-    setError('')
+    setSending(true);
+    setError("");
 
     try {
       // clear the draft only after saving succeeds
-      await addComment(prediction.id, draft)
-      await onUpdate()
-      setDraft('')
-      setEditing(false)
+      await addComment(prediction.id, draft);
+      await onUpdate();
+      setDraft("");
+      setEditing(false);
     } catch (problem) {
-      setError(problem.message)
+      setError(problem.message);
     } finally {
-      setSending(false)
+      setSending(false);
     }
   }
 
@@ -67,12 +67,12 @@ function PredictionComments({ data, prediction, onUpdate }) {
         >
           {comments.map((comment) => {
             let author = data.users.find(
-              (person) => person.id === comment.userId
-            )
+              (person) => person.id === comment.userId,
+            );
 
             // use your current profile in case your name or photo changed
             if (comment.userId === user.id) {
-              author = user
+              author = user;
             }
 
             return (
@@ -91,8 +91,8 @@ function PredictionComments({ data, prediction, onUpdate }) {
                   />
                   <div>
                     <p className="font-semibold">
-                      {author ? getDisplayName(author) : 'Former member'}
-                      {comment.userId === data.currentUserId && ' (You)'}
+                      {author ? getDisplayName(author) : "Former member"}
+                      {comment.userId === data.currentUserId && " (You)"}
                     </p>
                     <p className="text-xs text-gray-500">
                       {new Date(comment.createdAt).toLocaleString()}
@@ -103,7 +103,7 @@ function PredictionComments({ data, prediction, onUpdate }) {
                   {comment.text}
                 </p>
               </article>
-            )
+            );
           })}
         </div>
       )}
@@ -130,15 +130,15 @@ function PredictionComments({ data, prediction, onUpdate }) {
             aria-describedby="comment-count"
             aria-invalid={tooLong}
             onChange={(event) => {
-              setDraft(event.target.value)
-              setError('')
+              setDraft(event.target.value);
+              setError("");
             }}
             className="mt-2 w-full rounded-lg border border-gray-300 p-3"
           />
 
           <p
             id="comment-count"
-            className={`mt-1 text-sm ${tooLong ? 'text-red-600' : 'text-gray-500'}`}
+            className={`mt-1 text-sm ${tooLong ? "text-red-600" : "text-gray-500"}`}
           >
             {draft.length} / {maxCommentLength} characters · Not posted yet
           </p>
@@ -159,7 +159,7 @@ function PredictionComments({ data, prediction, onUpdate }) {
             disabled={!canSend}
             className="mt-3 w-full rounded-lg bg-nyu-violet p-3 font-semibold text-white disabled:bg-gray-300"
           >
-            {sending ? 'Sending...' : 'Send comment'}
+            {sending ? "Sending..." : "Send comment"}
           </button>
           <button
             type="button"
@@ -172,7 +172,7 @@ function PredictionComments({ data, prediction, onUpdate }) {
         </form>
       )}
     </section>
-  )
+  );
 }
 
-export default PredictionComments
+export default PredictionComments;

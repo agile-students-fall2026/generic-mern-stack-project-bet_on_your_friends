@@ -18,15 +18,15 @@ function FilterButtons({ options, value, onChange, label }) {
           onClick={() => onChange(option)}
           className={`min-w-0 flex-1 px-3 py-3 text-sm ${
             value === option
-              ? 'bg-nyu-violet font-semibold text-white'
-              : 'text-gray-600 hover:bg-nyu-lavender'
+              ? "bg-nyu-violet font-semibold text-white"
+              : "text-gray-600 hover:bg-nyu-lavender"
           }`}
         >
           {option}
         </button>
       ))}
     </div>
-  )
+  );
 }
 
-export default FilterButtons
+export default FilterButtons;

@@ -1,25 +1,25 @@
-import { Link, Navigate, Routes, Route } from 'react-router-dom'
-import RequireAuth from './components/RequireAuth'
-import { useAuth } from './context/auth'
-import CreateAccount from './pages/CreateAccount'
-import CreateGroup from './pages/CreateGroup'
-import GroupMembers from './pages/GroupMembers'
-import InviteFriends from './pages/InviteFriends'
-import JoinGroup from './pages/JoinGroup'
-import Login from './pages/Login'
-import MyGroups from './pages/MyGroups'
-import Profile from './pages/Profile'
-import Predictions from './pages/Predictions'
-import Leaderboard from './pages/Leaderboard'
-import MyBets from './pages/MyBets'
-import ForgotPassword from './pages/ForgotPassword'
+import { Link, Navigate, Routes, Route } from "react-router-dom";
+import RequireAuth from "./components/RequireAuth";
+import { useAuth } from "./context/auth";
+import CreateAccount from "./pages/CreateAccount";
+import CreateGroup from "./pages/CreateGroup";
+import GroupMembers from "./pages/GroupMembers";
+import InviteFriends from "./pages/InviteFriends";
+import JoinGroup from "./pages/JoinGroup";
+import Login from "./pages/Login";
+import MyGroups from "./pages/MyGroups";
+import Profile from "./pages/Profile";
+import Predictions from "./pages/Predictions";
+import Leaderboard from "./pages/Leaderboard";
+import MyBets from "./pages/MyBets";
+import ForgotPassword from "./pages/ForgotPassword";
 
 // home page with sign up or login
 function Home() {
-  const { user } = useAuth()
+  const { user } = useAuth();
 
   if (user) {
-    return <Navigate to="/groups" replace />
+    return <Navigate to="/groups" replace />;
   }
 
   return (
@@ -30,8 +30,7 @@ function Home() {
         </h1>
 
         <p className="mt-4 text-gray-600">
-          Make predictions.
-          Challenege your friends.
+          Make predictions. Challenege your friends.
         </p>
 
         <nav className="mt-8 flex flex-col gap-4">
@@ -51,7 +50,7 @@ function Home() {
         </nav>
       </div>
     </main>
-  )
+  );
 }
 
 // routes for the homepage, sign up, login, etc.
@@ -77,7 +76,7 @@ function App() {
 
       <Route path="*" element={<Home />} />
     </Routes>
-  )
+  );
 }
 
-export default App
+export default App;

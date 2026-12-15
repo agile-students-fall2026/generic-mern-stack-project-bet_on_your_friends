@@ -1,6 +1,6 @@
 // notifications at bottom of screen
 function Toast({ message }) {
-  if (!message) return null
+  if (!message) return null;
 
   return (
     <p
@@ -9,7 +9,7 @@ function Toast({ message }) {
     >
       {message}
     </p>
-  )
+  );
 }
 
-export default Toast
+export default Toast;
