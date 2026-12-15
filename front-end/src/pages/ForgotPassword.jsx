@@ -3,10 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { apiRequest } from '../services/api'
 import { useAuth } from '../context/auth'
 import SecurityQuestions from '../components/SecurityQuestions'
-import {
-  emptySecurityQuestions,
-  validSecurityQuestions
-} from '../services/securityQuestions'
+import { emptySecurityQuestions, validSecurityQuestions } from '../services/securityQuestions'
 
 const inputStyle =
   'mt-2 w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-nyu-violet'
@@ -17,8 +14,7 @@ function ForgotPassword() {
 
   // password reset form
   const [email, setEmail] = useState('')
-  const [securityQuestions, setSecurityQuestions] =
-    useState(emptySecurityQuestions)
+  const [securityQuestions, setSecurityQuestions] = useState(emptySecurityQuestions)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
@@ -26,8 +22,7 @@ function ForgotPassword() {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const emailValid =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
   // same password requirements as Create Account
   const passwordValid =
@@ -38,9 +33,7 @@ function ForgotPassword() {
     /[0-9]/.test(newPassword) &&
     new TextEncoder().encode(newPassword).length <= 72
 
-  const passwordsMatch =
-    confirmPassword !== '' &&
-    newPassword === confirmPassword
+  const passwordsMatch = confirmPassword !== '' && newPassword === confirmPassword
 
   const formValid =
     emailValid &&
@@ -88,26 +81,19 @@ function ForgotPassword() {
   return (
     <main className="min-h-screen bg-[#f8f5fb] px-4 py-8">
       <div className="mx-auto max-w-md px-4 py-6">
+        <p className="font-semibold text-nyu-violet">Bet on Your Friends</p>
 
-        <p className="font-semibold text-nyu-violet">
-          Bet on Your Friends
-        </p>
-
-        <h1 className="mt-6 text-3xl font-bold text-nyu-violet">
-          Forgot Password?
-        </h1>
+        <h1 className="mt-6 text-3xl font-bold text-nyu-violet">Forgot Password?</h1>
 
         <p className="mt-2 text-gray-500">
-          Enter your registered email address and answer your
-          security questions to reset your password.
+          Enter your registered email address and answer your security questions to reset your
+          password.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-
           {/* email */}
           <label className="block font-medium">
             Email
-
             <input
               type="email"
               placeholder="jane.doe@example.com"
@@ -120,27 +106,19 @@ function ForgotPassword() {
                 setError('')
               }}
             />
-
             {email && !emailValid && (
-              <span
-                className="mt-1 block text-sm text-red-600"
-                role="alert"
-              >
+              <span className="mt-1 block text-sm text-red-600" role="alert">
                 Please enter a valid email address.
               </span>
             )}
           </label>
 
           {/* security questions */}
-          <SecurityQuestions
-            questions={securityQuestions}
-            setQuestions={setSecurityQuestions}
-          />
+          <SecurityQuestions questions={securityQuestions} setQuestions={setSecurityQuestions} />
 
           {/* new password */}
           <label className="block font-medium">
             New Password
-
             <input
               type="password"
               placeholder="Enter your new password"
@@ -148,27 +126,19 @@ function ForgotPassword() {
               required
               className={inputStyle}
               value={newPassword}
-              onChange={(event) =>
-                setNewPassword(event.target.value)
-              }
+              onChange={(event) => setNewPassword(event.target.value)}
             />
-
             <p className="mt-1 text-xs text-gray-500">
-              Between 8-64 characters, one uppercase,
-              one lowercase, and one number.
+              Between 8-64 characters, one uppercase, one lowercase, and one number.
             </p>
-
             {newPassword && !passwordValid && (
-              <p className="mt-1 text-sm text-red-600">
-                Password does not meet the requirements.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Password does not meet the requirements.</p>
             )}
           </label>
 
           {/* confirm new password */}
           <label className="block font-medium">
             Confirm New Password
-
             <input
               type="password"
               placeholder="Confirm your new password"
@@ -176,15 +146,10 @@ function ForgotPassword() {
               required
               className={inputStyle}
               value={confirmPassword}
-              onChange={(event) =>
-                setConfirmPassword(event.target.value)
-              }
+              onChange={(event) => setConfirmPassword(event.target.value)}
             />
-
             {confirmPassword && !passwordsMatch && (
-              <p className="mt-1 text-sm text-red-600">
-                Passwords do not match.
-              </p>
+              <p className="mt-1 text-sm text-red-600">Passwords do not match.</p>
             )}
           </label>
 
@@ -206,10 +171,7 @@ function ForgotPassword() {
 
         <p className="mt-6 text-center text-sm">
           Remember your password?{' '}
-          <Link
-            to="/login"
-            className="font-semibold text-nyu-violet"
-          >
+          <Link to="/login" className="font-semibold text-nyu-violet">
             Log In
           </Link>
         </p>

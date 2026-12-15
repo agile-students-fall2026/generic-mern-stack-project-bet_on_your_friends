@@ -68,12 +68,9 @@ function JoinGroup() {
 
       {!loading && !group && !error && (
         <>
-          <h2 className="text-3xl font-bold text-nyu-violet">
-            Invite not found
-          </h2>
+          <h2 className="text-3xl font-bold text-nyu-violet">Invite not found</h2>
           <p className="mt-2 text-gray-500">
-            This invite link is invalid or has expired. Ask your friend to send
-            you a new one.
+            This invite link is invalid or has expired. Ask your friend to send you a new one.
           </p>
           <Link
             to="/groups"
@@ -92,8 +89,13 @@ function JoinGroup() {
 
           <section className="mt-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <img
-              src={group.photoUrl || `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`}
-              onError={showFallbackPhoto(`https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`)}
+              src={
+                group.photoUrl ||
+                `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`
+              }
+              onError={showFallbackPhoto(
+                `https://picsum.photos/seed/${group.photoSeed || group.id}/600/240`
+              )}
               alt=""
               className="h-32 w-full bg-nyu-lavender object-cover"
             />
@@ -103,9 +105,7 @@ function JoinGroup() {
               <p className="mt-1 text-sm text-gray-500">
                 {group.memberIds.length}
                 {group.memberLimit != null && `/${group.memberLimit}`}{' '}
-                {group.memberIds.length === 1 && group.memberLimit == null
-                  ? 'member'
-                  : 'members'}
+                {group.memberIds.length === 1 && group.memberLimit == null ? 'member' : 'members'}
               </p>
               <p className="mt-3 text-gray-700">
                 {group.description || 'Make predictions with your friends.'}
