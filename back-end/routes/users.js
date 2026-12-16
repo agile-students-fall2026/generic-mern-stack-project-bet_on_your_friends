@@ -299,6 +299,22 @@ router.get("/:userId/groups", requireAuth, async (req, res) => {
   try {
     const userGroups = await Group.find({ memberIds: req.user._id });
 
+    // every group's open predictions in one query
+    // saved counts can be outdated because deadlines pass without updating the group
+    const openPredictions = await Prediction.find({
+      groupId: { $in: userGroups.map((group) => group.id) },
+      result: null,
+      deadline: { $gt: new Date() },
+    })
+      .select("groupId")
+      .lean();
+
+    for (const group of userGroups) {
+      group.openPredictions = openPredictions.filter(
+        (prediction) => prediction.groupId === group.id,
+      ).length;
+    }
+
     res.json(userGroups.map((group) => group.toPublicGroup(req.user._id)));
   } catch (err) {
     console.error("Unable to load groups:", err.name, err.message);

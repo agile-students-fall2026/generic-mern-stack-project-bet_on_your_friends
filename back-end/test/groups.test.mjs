@@ -7,6 +7,7 @@ import { randomUUID } from "crypto";
 import app from "../app.js";
 import User from "../models/User.js";
 import Group from "../models/Group.js";
+import Prediction from "../models/Prediction.js";
 import Image from "../models/Image.js";
 
 use(chaiHttp);
@@ -134,9 +135,14 @@ describe("Group routes", function () {
     ]);
   });
 
-  // remove every group a test account is in -> ensures one test doesn't affect another test
+  // remove every group a test account is in and its predictions -> ensures one test doesn't affect another test
   afterEach(async () => {
     if (mongoose.connection.readyState === 1) {
+      const groupIds = [rivals, gym, family]
+        .filter(Boolean)
+        .map((group) => group.id);
+
+      await Prediction.deleteMany({ groupId: { $in: groupIds } });
       await Group.deleteMany({
         memberIds: {
           $in: [maya, jordan, priya, sam, alex].map((user) => user._id),
@@ -374,6 +380,14 @@ describe("Group routes", function () {
   });
 
   describe("GET /api/users/:userId/groups", () => {
+    // valid prediction details with a deadline in 2 days
+    const predictionFields = {
+      question: "Will Sam clean the kitchen this week?",
+      outcomes: ["Yes", "No"],
+      deadline: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+      stake: 25,
+    };
+
     it("sends back every group the user is a member of", async () => {
       // arrange -> Sam is a member of all three groups and Maya is only in Roommate Rivals
 
@@ -402,7 +416,74 @@ describe("Group routes", function () {
       expect(mayaGroups.body[0]).to.include({
         name: "Roommate Rivals",
         photoSeed: "roommate-rivals",
-        openPredictions: 3,
+        // no predictions in the group, so its outdated saved count of 3 isn't used
+        openPredictions: 0,
+      });
+    });
+
+    it("updates the open prediction count after a deadline passes", async () => {
+      // arrange -> Roommate Rivals has one prediction that is still open
+      const prediction = await Prediction.create({
+        ...predictionFields,
+        groupId: rivals.id,
+        creatorId: jordan.id,
+      });
+      const before = await requestAs(
+        maya,
+        "get",
+        `/api/users/${maya.id}/groups`,
+      );
+
+      // act -> deadline passes, then Maya reloads My Groups without opening the group
+      await Prediction.updateOne(
+        { _id: prediction._id },
+        { $set: { deadline: new Date(0) } },
+      );
+      const after = await requestAs(
+        maya,
+        "get",
+        `/api/users/${maya.id}/groups`,
+      );
+
+      // assert -> expired prediction is no longer counted as open
+      expect(before).to.have.status(200);
+      expect(before.body[0].openPredictions).to.equal(1);
+      expect(after).to.have.status(200);
+      expect(after.body[0].openPredictions).to.equal(0);
+    });
+
+    it("only counts each group's own open predictions", async () => {
+      // arrange -> Roommate Rivals has two open, one expired, and one resolved prediction
+      // Gym Buddies has one open prediction and Family Group Chat only has an expired one
+      await Prediction.create(
+        [
+          { groupId: rivals.id },
+          { groupId: rivals.id },
+          { groupId: rivals.id, deadline: new Date(0) },
+          { groupId: rivals.id, result: "Yes" },
+          { groupId: gym.id },
+          { groupId: family.id, deadline: new Date(0) },
+        ].map((changes) => ({
+          ...predictionFields,
+          creatorId: sam.id,
+          ...changes,
+        })),
+      );
+
+      // act -> get Sam's groups
+      const res = await requestAs(sam, "get", `/api/users/${sam.id}/groups`);
+
+      // assert -> expired and resolved predictions are left out of every count
+      expect(res).to.have.status(200);
+
+      const openCounts = Object.fromEntries(
+        res.body.map((group) => [group.id, group.openPredictions]),
+      );
+
+      expect(openCounts).to.deep.equal({
+        [rivals.id]: 2,
+        [gym.id]: 1,
+        [family.id]: 0,
       });
     });
 
